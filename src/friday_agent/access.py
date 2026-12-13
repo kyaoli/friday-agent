@@ -2,12 +2,15 @@
 
 from collections import deque
 from dataclasses import dataclass
+import io
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import stat
+import tokenize
 
 from .sandbox import _SYSTEM_DIRS, _SYSTEM_FILES
 
@@ -82,10 +85,37 @@ def _git_metadata(root, cwd, links):
     return gitdir
 
 
+_PYTHON_STDIN = re.compile(
+    r"""[ \t]*(?:cd[ \t]+[\w./-]+[ \t]*&&[ \t]*)?(?:/usr/bin/)?python(?:3(?:\.\d+)?)?"""
+    r"""[ \t]+(?:-[ \t]*)?<<[ \t]*(['"])(\w+)\1[ \t]*\n"""
+)
+
+
+def _discovery_text(command):
+    """Keep literal paths, but don't propose Python division operators as root mounts."""
+    header = _PYTHON_STDIN.match(command)
+    if not header:
+        return command
+    end = re.compile(r"^" + re.escape(header[2]) + r"$", re.MULTILINE).search(command, header.end())
+    if not end:
+        return command
+    body = command[header.end():end.start()]
+    lines = body.split("\n")
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(body).readline):
+            if token.type == tokenize.OP and token.string in ("/", "//"):
+                row, col = token.start
+                line = lines[row - 1]
+                lines[row - 1] = line[:col] + " " * len(token.string) + line[token.end[1]:]
+    except (tokenize.TokenError, SyntaxError):
+        return command
+    return command[:header.end()] + "\n".join(lines) + command[end.start():]
+
+
 def _shell_paths(root, command, links=None):
     """Suggest literal dependencies. Opaque commands can declare read_paths explicitly."""
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+        lexer = shlex.shlex(_discovery_text(command), posix=True, punctuation_chars="();<>|&\n")
         lexer.whitespace = " \t\r"
         lexer.whitespace_split = True
         words = list(lexer)
@@ -143,7 +173,9 @@ def _command_paths(root, cwd, words, links):
         program = start or word in ("uv", "uvx", "git", "python", "python3")
         start = word in ("env", "command", "exec")
         if program and "/" not in word:
-            found = shutil.which(word)
+            # Restricted shells search the system PATH before approved host tools.
+            # The launching virtualenv must not shadow that interpreter here.
+            found = shutil.which(word, path=os.defpath) or shutil.which(word)
             if not found:
                 continue
             path = Path(found)

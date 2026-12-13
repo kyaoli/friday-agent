@@ -116,6 +116,8 @@ def _message(event: SessionEvent) -> dict | None:
     kind, data = event["type"], event["data"]
     if kind in {"system/message", "user/message"}:
         return {"role": kind.split("/")[0], "content": data["content"]}
+    if kind == "agent/message_received":
+        return {"role": "user", "content": f"[Agent {data['sender']} · {data['kind']}] {data['content']}"}
     if kind == "assistant/message":
         return deepcopy(data["message"])
     if kind == "tool/result":
@@ -170,6 +172,8 @@ def derive_messages(events: Sequence[SessionEvent], *, legacy: bool = False, his
     for event in events:
         if event["type"] == "system/message" or event["seq"] <= through:
             continue
+        if event["type"] == "turn/start" and "fork_history" in event["data"]:
+            messages.extend(deepcopy(event["data"]["fork_history"]))
         message = _message(event)
         if message is None:
             continue
@@ -298,6 +302,9 @@ def _summarize(rows, previous):
                 continue
             content = data["content"]
             add("goals", seq, content)
+        elif kind == "agent/message_received":
+            content = _message(e)["content"]
+            add("key_facts", seq, content)
         elif kind == "assistant/message":
             content = data["message"].get("content") or ""
             add("key_facts", seq, content)
@@ -414,6 +421,8 @@ def _source(events, data):
             continue
         if kind in {"user/message", "tool/result"}:
             body = payload["content"]
+        elif kind == "agent/message_received":
+            body = _message(event)["content"]
         elif kind == "assistant/message":
             body = payload["message"].get("content")
         elif kind == "tool/call":

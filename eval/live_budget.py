@@ -47,10 +47,13 @@ def live_provider():
 
 
 class BudgetProvider:
+    ceiling = HARD_LIMIT
+    phase_limit = None
+
     def __init__(self, base, ledger=DEFAULT_LEDGER, limit=HARD_LIMIT, *, reserved_phases=None):
         self.base, self.model = base, base.model
         self.ledger = Path(ledger)
-        self.limit = min(limit, HARD_LIMIT)
+        self.limit = min(limit, self.ceiling)
         self.reserved_phases = reserved_phases or {}
         self.phase = os.getenv("FRIDAY_EVAL_PHASE", "evaluation")
         self.ledger.parent.mkdir(parents=True, exist_ok=True)
@@ -65,6 +68,8 @@ class BudgetProvider:
             counts = dict(db.execute("SELECT phase,count(*) FROM calls GROUP BY phase"))
             held = sum(max(0, target - counts.get(phase, 0))
                        for phase, target in self.reserved_phases.items())
+            if self.phase_limit is not None and counts.get(self.phase, 0) >= self.phase_limit:
+                raise ValueError("Case API call budget exhausted.")
             if sum(counts.values()) + held >= self.limit:
                 raise ValueError("Live API call budget exhausted.")
             ticket = db.execute("INSERT INTO calls(phase) VALUES (?)", (self.phase,)).lastrowid

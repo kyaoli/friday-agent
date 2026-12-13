@@ -532,3 +532,62 @@ async def test_workspace_survives_new_switch_and_legacy_history(tmp_path):
         await command(ui, pipe, "/workspace")
         assert dict(ui.state.blocks[-1].rows) == rows
         assert not rt.provider.requests
+
+
+async def test_live_worker_inspection_approval_and_interruption(tmp_path):
+    from test_engine import tool
+
+    class TeamProvider:
+        model = "test"
+
+        async def stream(self, request):
+            def invoke(name, args):
+                call = tool(0, call_id=name, name=name, arguments=args)
+                return [chunk({"tool_calls": [call]}, finish="tool_calls")]
+
+            messages = request["messages"]
+            tools = [m for m in messages if m["role"] == "tool"]
+            if any("inspect fixture" in m.get("content", "") for m in messages if m["role"] == "user"):
+                if tools:
+                    await asyncio.Event().wait()
+                response = invoke("read_file", '{"path":".env"}')
+            elif not tools:
+                response = invoke("spawn_subagent", '{"name":"helper","task":"inspect fixture"}')
+            elif len(tools) == 1:
+                response = invoke("wait_agent", '{"target":"helper"}')
+            else:
+                response = reply("Done")
+            for item in response:
+                yield item
+
+    async with running(tmp_path, TeamProvider()) as (ui, rt, pipe):
+        def screen():
+            rows = ui.application.renderer.last_rendered_screen.data_buffer
+            return "\n".join("".join(row[x].char for x in sorted(row)) for _, row in sorted(rows.items()))
+
+        sid = ui.state.sid
+        pipe.send_text("delegate\r")
+        await until(lambda: ui.approval and "[helper]" in screen())
+        pipe.send_text("n")
+        await until(lambda: "● helper" in screen())
+        pipe.send_text("/agents\r")
+        await until(lambda: any(b.title == "Agents · snapshot" for b in ui.state.blocks))
+        pipe.send_text("/agent\r")
+        await until(lambda: ui.editor.buffer.complete_state and
+                    any(c.text == "helper" for c in ui.editor.buffer.complete_state.completions))
+        pipe.send_text("helper\r")
+        await until(lambda: ui.inspecting and "inspect fixture" in screen() and "denied" in screen())
+        child = ui.inspecting.sid
+        assert ui.state.sid == sid and child != sid and ui.task
+        pipe.send_bytes(b"\x1b")
+        await until(lambda: not ui.inspecting)
+        pipe.send_text("/stop helper\r")
+        await until(lambda: not ui.task and not ui.agent_command)
+        assert ui.state.sid == sid and ui.state.activity == "Completed"
+        assert any(e["type"] == "turn/end" and e["data"]["status"] == "cancelled"
+                   for e in rt.store.events(child))
+        assert any(b.title == "helper · cancelled" for b in ui.state.blocks)
+        await command(ui, pipe, "/switch " + child)
+        pipe.send_text("retry\r")
+        await until(lambda: "history only" in ui.feedback)
+        assert ui.editor.text == "retry" and not ui.task

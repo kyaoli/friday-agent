@@ -176,7 +176,7 @@ async def chat(rt, sid, mode):
                 await stream(rt, sid, None, mode)
             elif cmd == "/mode":
                 if rt.store.memory_mode(sid) == "read_only":
-                    print("Child session · read-only")
+                    print("Session history only · change execution mode in the parent")
                     continue
                 if arg in MODES and arg != mode:
                     if arg != "full-access" or await confirm(*FULL_ACCESS_PROMPT):

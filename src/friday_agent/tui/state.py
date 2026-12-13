@@ -81,8 +81,14 @@ class Transcript:
             self.draft = ""
             self.activity = "Thinking"
         elif kind == "user/message":
-            host = data.get("source") == "host"
-            self.append(Block("note" if host else "user", "Host" if host else "You", data["content"], seq=seq))
+            if data.get("source") == "host":
+                self.append(Block("note", "Host", data["content"], seq=seq))
+            elif self.sid.startswith("sub_"):
+                self.append(Block("note", "Task", data["content"], seq=seq))
+            else:
+                self.append(Block("user", "You", data["content"], seq=seq))
+        elif kind == "agent/message_received":
+            self.append(Block("note", f"{data['sender']} · {data['kind']}", data["content"], seq=seq))
         elif kind == "assistant/attempt":
             self.draft = ""
             self.activity = data["status"].capitalize()
@@ -98,7 +104,7 @@ class Transcript:
                               child=data.get("child_session_id", ""), seq=seq)
                 self.append(block)
                 self.tools[key] = block
-                self.activity = "Tools"
+                self.activity = "Waiting for agents" if data["name"] == "wait_agent" else "Tools"
             else:
                 previous = self.tools.pop(key, None)
                 block = replace(previous or Block("tool", data["call_id"]), status=data["status"],
@@ -113,7 +119,9 @@ class Transcript:
             if data["status"] != "completed":
                 message = self.activity
                 if data["status"] == "timeout":
-                    message = "Turn time limit reached. Check /trace for unfinished actions, then /continue to resume."
+                    message = ("Turn time limit reached. Review the unfinished actions with the parent agent."
+                               if self.sid.startswith("sub_") else
+                               "Turn time limit reached. Check /trace for unfinished actions, then /continue to resume.")
                 self.append(Block("note", "Turn ended", message, seq=seq))
         elif kind in ("mcp/discovery", "compaction/micro", "compaction/summary", "cron/notification"):
             self.append(Block("note", kind, str(data.get("status") or data.get("trigger") or ""), seq=seq))

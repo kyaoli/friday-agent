@@ -75,3 +75,50 @@ async def test_line_ranges_are_inclusive_and_bounded(workspace):
     for start, end in [(0, 3), (True, 1), (2, 1), (1, 4)]:
         with pytest.raises(ValueError):
             workspace.read_file("source", start, end)
+
+
+async def test_compare_paths_preserves_direction_and_bytes(tmp_path):
+    from friday_agent.tools import AgentTools
+
+    tools = AgentTools(tmp_path, mode="read-only")
+    for name, body in {"base/x": b"old", "base/sub/text": b"a\r\n", "base/common": b"\xff",
+                       "next/y": b"new", "next/sub/text": b"a\n", "next/common": b"\xff"}.items():
+        file = tmp_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(body)
+    assert tools.risk("compare_paths") == "read_only"
+    state, result = await tools.execute("compare_paths", '{"baseline":"base","target":"next"}')
+    assert state == "completed"
+    assert json.loads(result) == dict(baseline="base", target="next", added=["y"], removed=["x"],
+                                      changed=["sub/text"], unchanged=["common"])
+    assert json.loads(tools.workspace.compare_paths("next", "base"))["removed"] == ["y"]
+    assert json.loads(tools.workspace.compare_paths("base/common", "next/common"))["unchanged"] == ["."]
+
+
+async def test_compare_fails_closed_without_partial_results(workspace, tmp_path):
+    inside = workspace.root / "inside"
+    inside.mkdir()
+    outside = tmp_path / "outside"
+    outside.write_text("external")
+    link = inside / "link"
+    link.symlink_to(outside)
+    for name in ("inside", "inside/link", "../outside", str(outside), "missing"):
+        assert (await workspace.execute("compare_paths", json.dumps(dict(baseline=name, target=name))))[0] == "error"
+    link.unlink()
+    link.hardlink_to(outside)
+    with pytest.raises(ValueError, match="single-link"):
+        workspace.compare_paths("inside", ".")
+    link.unlink()
+    (inside / ".env").write_text("private")
+    with pytest.raises(ValueError, match="credential"):
+        workspace.compare_paths("inside", ".")
+    (inside / ".env").unlink()
+    with link.open("wb") as file:
+        file.truncate((8 << 20) + 1)
+    with pytest.raises(ValueError, match="8 MiB"):
+        workspace.compare_paths("inside", "inside")
+    link.unlink()
+    for i in range(350):
+        (inside / (str(i) + "x" * 200)).touch()
+    with pytest.raises(ValueError, match="64 KiB"):
+        workspace.compare_paths("inside", "inside")

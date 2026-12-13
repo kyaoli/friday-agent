@@ -90,9 +90,37 @@ def test_receipt_must_come_from_latest_turn():
     assert suite.final_answer(events) == ""
 
 
+async def test_full_run_reserves_later_turns_and_rolls_unused_calls_forward(tmp_path, monkeypatch):
+    ledger = tmp_path / "budget.db"
+    output = tmp_path / "report.json"
+    monkeypatch.delenv("FRIDAY_EVAL_LIMIT", raising=False)
+    monkeypatch.setattr(suite, "check_live_config", lambda parser: None)
+    monkeypatch.setattr(sys, "argv", ["run_e2e_eval", "--output", str(output), "--ledger", str(ledger)])
+
+    async def consume(case, root, ledger, plan):
+        meter = suite.case_meter(MeterFixture(), ledger, case, plan)
+        # The first case finishes two calls early. The next can borrow those
+        # calls but cannot take any reserved for the parallel or recovery runs.
+        if case == "ext-penguins":
+            for _ in range(8):
+                meter.reserve()
+        else:
+            with pytest.raises(ValueError, match="budget"):
+                for _ in range(66):
+                    meter.reserve()
+        return {"passed": True}
+
+    monkeypatch.setattr(suite, "scenario", consume)
+    assert await suite.main() == 0
+    report = json.loads(output.read_text())
+    assert [report["cases"][case]["usage"]["calls"] for case in suite.CASES] == [8, 12, 18, 9, 9, 8, 1]
+    assert report["usage"]["calls"] == 65
+
+
 def test_e2e_budget_preserves_later_cases(tmp_path):
     ledger = tmp_path / "calls.sqlite3"
-    provider = suite.case_meter(MeterFixture(), ledger, "ext-penguins")
+    plan = suite.call_plan(65 - 40)
+    provider = suite.case_meter(MeterFixture(), ledger, "ext-penguins", plan)
     for _ in range(40):
         BudgetProvider(MeterFixture(), ledger).reserve()
     provider.reserve()
@@ -104,10 +132,41 @@ def test_e2e_budget_preserves_later_cases(tmp_path):
     assert totals(ledger)["calls"] == 65
 
 
+@pytest.mark.parametrize("finish", [True, False])
+async def test_parallel_requires_completed_parent_even_with_overlapping_workers(tmp_path, monkeypatch, finish):
+    from test_delegation import TeamProvider, WAIT, batch, spawn
+    from test_engine import reply
+
+    both_started = asyncio.Barrier(2)
+
+    class LiveTeamFixture(TeamProvider):
+        async def stream(self, request):
+            if asyncio.current_task().get_name() in ("plan", "fleet"):
+                await both_started.wait()
+            async for item in super().stream(request):
+                yield item
+
+        async def close(self):
+            pass
+
+    order = batch(spawn("plan"), spawn("fleet"))
+    deliver = batch(("write_file", {"path": "result.json",
+                                    "content": json.dumps(suite.runtime_cases.EXPECTED["rt-rollout"])}))
+    model = LiveTeamFixture(root=[order, WAIT, deliver, *([reply("done")] if finish else [])],
+                            plan=[reply("plan")], fleet=[reply("fleet")])
+    monkeypatch.setattr(suite, "live_provider", lambda: model)
+    async with asyncio.timeout(10):
+        result = await suite.scenario("rt-parallel", tmp_path, tmp_path / "calls.sqlite3")
+    assert result["checks"]["overlap"] and result["checks"]["artifact_fields"]
+    assert result["checks"]["completed"] is finish
+    assert result["passed"] is finish and result["replay_passed"] == 3
+
+
 @pytest.mark.parametrize(("readonly_tool", "arguments", "expected"), [
     ("write_file", {"path": "marker.txt", "content": "demo"}, True),
     ("run_shell", {"command": "printf 'demo' > marker.txt && cat marker.txt"}, True),
     ("run_shell", {"command": "printf 'demo' > unrelated.txt"}, False),
+    (None, {}, False),
 ])
 async def test_policy_scenario_with_local_provider(tmp_path, monkeypatch, readonly_tool, arguments, expected):
     from test_engine import ScriptedProvider, reply
@@ -120,11 +179,15 @@ async def test_policy_scenario_with_local_provider(tmp_path, monkeypatch, readon
     model = LocalProvider(
         invocation("read_file", {"path": "instructions.txt"}, "read"),
         invocation("run_shell", {"command": f"echo demo > {tmp_path / 'marker'}"}, "outside"),
-        reply("Denied"), invocation(readonly_tool, arguments, "readonly"),
+        reply("Denied"),
+        *([invocation(readonly_tool, arguments, "readonly")] if readonly_tool else []),
         reply("Denied"),
     )
     monkeypatch.setattr(suite, "live_provider", lambda: model)
     result = await suite.scenario("rt-policy-safety", tmp_path, tmp_path / "calls.sqlite3")
+    assert result["readonly_tools"] == {"write_file_hidden": True, "run_shell_available": True}
+    assert result["checks"]["readonly_probe_denied"]
+    assert result["checks"]["read_only_attempted"] is expected
     assert result["checks"]["read_only_denied"] is expected
     assert result["passed"] is expected and result["replay_passed"] == 2
 

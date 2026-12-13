@@ -94,6 +94,8 @@ class Scheduler:
             raise ValueError("Supply a prompt and one cron expression or delay.")
         if delay is not None and (not math.isfinite(delay) or delay < 0):
             raise ValueError("Delay must be a finite nonnegative number of seconds.")
+        if sid.startswith("sub_"):
+            raise ValueError("Schedule work on the parent session.")
         self.runtime.store.events(sid)
         now = time.time()
         due = next_cron(cron, now) if cron is not None else now + delay

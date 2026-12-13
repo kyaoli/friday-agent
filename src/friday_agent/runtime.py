@@ -1,6 +1,7 @@
 """Session ownership, host configuration and entry points shared by the CLI and scheduler."""
 
 import asyncio
+import inspect
 import logging
 import os
 from contextlib import contextmanager
@@ -12,6 +13,7 @@ from dotenv import dotenv_values
 from .access import WorkspaceAccess
 from .context import DEFAULT_COMPACT_TOKENS, DEFAULT_SPILL_CHARS, semantic_record
 from .engine import Engine
+from .delegation.manager import AgentManager
 from .memory import MemoryStore
 from .policy import Policy
 from .projections import can_resume
@@ -95,7 +97,12 @@ class Runtime:
         concurrency = int(os.getenv("FRIDAY_SUBAGENT_CONCURRENCY", "3"))
         if concurrency < 1:
             raise ConfigurationError("FRIDAY_SUBAGENT_CONCURRENCY must be positive.")
-        self.subagent_slots = asyncio.Semaphore(concurrency)
+        depth = int(os.getenv("FRIDAY_SUBAGENT_DEPTH", "1"))
+        budget = int(os.getenv("FRIDAY_SUBAGENT_STEPS", "120"))
+        if not 1 <= depth <= 8 or budget < 1:
+            raise ConfigurationError("Expected subagent depth 1–8 and a positive team step budget.")
+        self.agents = AgentManager(self, concurrency, depth, budget)
+        self._approval_lock = asyncio.Lock()
         self.cron = Scheduler(self)
 
     def sandbox_for(self, mode):
@@ -156,7 +163,9 @@ class Runtime:
 
     @contextmanager
     def claim(self, sid, prompt, *, mode=None, approval=None, memory_qa=None, question_date=None,
-              history_cutoff=None):
+              history_cutoff=None, team=None, worker=None, team_step_limit=None):
+        if sid.startswith("sub_") and worker is None:
+            raise ValueError("Continue a worker through its parent session.")
         if memory_qa is not None and (type(memory_qa) is not int or not 1 <= memory_qa <= 5):
             raise ValueError("Memory QA requires one to five retrieval steps.")
         with self.store.exclusive(sid):
@@ -171,17 +180,26 @@ class Runtime:
                     memory_qa = root_turn.get("qa_tool_budget", 1)
                     question_date = root_turn.get("question_date")
                     history_cutoff = root_turn.get("history_cutoff")
-            read_only_session = self.store.memory_mode(sid) == "read_only"
+            read_only_session = not worker and self.store.memory_mode(sid) == "read_only"
+            if worker:
+                mode, approval = team.policy.mode, team.policy.approval
             effective_mode = "read-only" if read_only_session else (mode or self.policy.mode)
             root = self.workspace_for(sid)
             access = None
             if effective_mode != "full-access":
-                access = self._grants.setdefault(sid, WorkspaceAccess(root, self.root))
-            policy = Policy(effective_mode, approval or self.policy.approval, self.policy.handler,
+                access = self._grants.setdefault(team.root.sid if worker else sid, WorkspaceAccess(root, self.root))
+
+            async def confirm(name, arguments, reason):
+                async with self._approval_lock:
+                    label = f"[{worker.name}] {name}" if worker else name
+                    result = self.policy.handler(label, arguments, reason)
+                    return await result if inspect.isawaitable(result) else result
+
+            policy = Policy(effective_mode, approval or self.policy.approval, confirm if self.policy.handler else None,
                             access=None if read_only_session or memory_qa else access)
             workspace = WorkspaceTools(root, mode=effective_mode, sandbox=self.sandbox_for(effective_mode),
                                        access=access)
-            tools = AgentTools(workspace, runtime=self, sid=sid, memory_qa=memory_qa is not None,
+            tools = AgentTools(workspace, runtime=self, sid=sid, worker=worker, memory_qa=memory_qa is not None,
                                question_date=question_date, history_cutoff=history_cutoff)
 
             async def flush(events, through_seq):
@@ -192,13 +210,18 @@ class Runtime:
             async def changed_workspace(events, messages):
                 return warning + "\nTreat old paths and project instructions as historical. Verify files before acting."
 
-            yield Engine(self.store, self._provider(), tools, policy=policy,
+            options = {}
+            if worker:
+                options.update(team=team, agent=worker, max_steps=worker.steps + 1, turn_timeout=worker.timeout)
+            elif not read_only_session and memory_qa is None:
+                options.update(manager=self.agents, turn_timeout=1200)
+            yield Engine(self.store, self._provider(), tools, policy=policy, team_step_limit=team_step_limit,
                          shell_timeout=workspace.shell_limit + 5,
                          turn_context=changed_workspace if warning and memory_qa is None else None,
-                         initial_profile=lambda: self.memory.initial_prefix(sid),
+                         initial_profile=lambda: self.memory.initial_prefix(team.root.sid if worker else sid),
                          memory_qa=memory_qa, compact_tokens=self.compact_tokens, spill_chars=self.spill_chars,
-                         before_compact=flush if memory_qa is None else None,
-                         structured=self.structured if memory_qa is None else None, subagent_slots=self.subagent_slots)
+                         before_compact=flush if memory_qa is None and not worker else None,
+                         structured=self.structured if memory_qa is None else None, **options)
 
     async def run_turn(self, sid, prompt, *, emit=None, **options):
         with self.claim(sid, prompt, **options) as engine:

@@ -125,6 +125,16 @@ def _verify(events: Sequence[SessionEvent]):
                     awaiting = "user"
             turns.add(number)
             continue
+        if kind.startswith("agent/"):
+            if kind == "agent/message_received":
+                _require(turn is not None and data["turn"] == turn and step is None
+                         and data["message_id"] and isinstance(data["content"], str), seq, "invalid inbox receipt")
+            elif kind == "agent/message_sent":
+                _require(data.get("turn") == turn and data["message_id"] and data["recipient"]
+                         and (turn is None or step is not None), seq, "invalid outbox event")
+            else:
+                _require(turn is None and "activation_id" in data, seq, "invalid agent lifecycle boundary")
+            continue
         if kind == "cron/notification":
             _require("turn" not in data, seq, "invalid cron notification")
             continue

@@ -53,7 +53,7 @@ uv run friday --workspace . --mode read-only
 - **执行与恢复**：[执行引擎](src/friday_agent/engine.py)先将模型回复和全部工具调用一起写入 [SQLite 事件日志](src/friday_agent/store.py)，再派发工具。如果命令已执行、结果还没保存，进程就退出了，恢复时会把结果标为 `unknown`。再次执行前应先检查现场。
 - **离线回放**：[回放器](src/friday_agent/replay.py)从历史事件重建每一步模型请求，逐一与原请求比对。无需密钥，不会重新运行工具。它核对的是历史记录，不能证明当前文件仍与当时相同。
 - **上下文与记忆**：[上下文压缩](src/friday_agent/context.py)缩短模型看到的历史，原始会话仍可搜索。开启 `FRIDAY_OBSERVER=1` 后，Observer 会提取偏好和待办，Reflector 会整理已有观察记录。这些额外模型调用默认关闭。
-- **工具与委派**：[权限策略](src/friday_agent/policy.py)根据模式和授权决定能否执行工具。多个[只读子助手](src/friday_agent/delegation.py)可以并行检查同一工作区，各自保留历史。每个子助手可使用 1–6 个工具步骤（默认 4 个），另有一次最终回答机会。
+- **工具与委派**：[子代理](src/friday_agent/delegation/)可以和主代理同时写代码、跑命令、使用技能和 MCP。每个代理独立记录会话，沿用父任务的[权限与审批策略](src/friday_agent/policy.py)。
 
 退出后也可以检查会话。用 `list` 输出的会话 ID 替换下方的 `ID`：
 
@@ -62,6 +62,16 @@ uv run friday list
 uv run friday trace ID
 uv run friday replay ID --check
 ```
+
+## 让多个代理一起工作
+
+例如：“派两个子代理，一个写 JSON 导出函数，一个写测试。你负责接入命令行，最后跑测试并检查导出文件。”
+
+在终端用 `/agents` 查看分工和状态，`/agent tests` 查看名为 tests 的子代理记录，按 Esc 返回。`/stop tests` 中断这条分支，不会撤销已经完成的写入。要追加任务，告诉主代理继续交给 tests。工作区是共享的：修改已有文件前先读，遇到 `WRITE_CONFLICT` 重新读取并合并。Shell 和外部编辑器不受文件工具锁约束，重叠修改应交给同一个代理。
+
+`spawn_subagent` 立即返回。默认 `fresh` 从独立任务开始；`fork` 还带上已完成的对话，不含正在委派的这一轮。`send_message` 在接收方下一次请求前投递，空闲代理会开启新一轮。`wait_agent` 等待消息或任务结束，不占执行名额。完成通知自动发回父代理。重启后，继续父会话可接收未读结果；对结果未知的操作先检查工作区。子会话可单独回放，不作为长期记忆来源。
+
+默认并发 3（`FRIDAY_SUBAGENT_CONCURRENCY`），深度 1（`FRIDAY_SUBAGENT_DEPTH`，1–8）。每轮所有子代理合计最多 120 步（`FRIDAY_SUBAGENT_STEPS`，也限制启动次数）。单次子任务最多 30 个工具步骤和一次最终回答，限时 15 分钟，且不能超过主任务剩余时间（整轮 20 分钟）。
 
 ## 会话与工作区
 
@@ -100,7 +110,7 @@ Friday 启动时选定工作区，优先级依次为 `--workspace`、环境变�
 
 底栏显示 `sandbox none` 和 `approval off` 时，Shell 不受 Friday 的沙箱限制，文件工具可直接读写工作区外的路径，已启用的 MCP 工具也不再逐次审批。这包括读取敏感文件、删除文件和修改远端资源。此时 `--approval never` 不会阻止这些调用。权限仍受操作系统账号限制。Shell 保留进程监督、取消和超时机制（默认 120 秒，最长 300 秒）。
 
-模式在当前进程中跨普通会话生效，`/new` 不会重置它。用 `/mode workspace-write` 或 `/mode read-only` 恢复沙箱和原审批策略。子会话仍只读，跨工作区继续旧任务仍需确认。
+模式在当前进程中跨普通会话生效，`/new` 不会重置它。用 `/mode workspace-write` 或 `/mode read-only` 恢复沙箱和原审批策略。子代理也会继承当前模式，跨工作区继续旧任务仍需确认。
 
 ### 沙箱与依赖安装
 
@@ -158,12 +168,45 @@ uv run --locked python -m eval.run_memory_eval --plan
 
 [在线运行时评测](eval/run_e2e_eval.py)和[记忆评测](eval/run_memory_eval.py)会产生付费请求，共享调用预算，固定使用 `deepseek-flash`。请配置对应的 `FRIDAY_API_KEY`、`FRIDAY_BASE_URL` 和 `FRIDAY_MODEL`，也可沿用旧的 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_BASE_URL`。CLI 评测关闭自动标题。运行前先查阅 `--help`，并指定新的私有输出路径。
 
+完整运行 7 个场景时，评测器按共享账本的剩余额度为后续场景预留调用，前面未用完的额度可供后续使用。账本上限为 65 次。报告中的 `call_plan` 是预留计划，`usage.calls` 是实际调用数。任务通过数和会话回放通过数分别统计。
+
+对已结束的会话运行 `uv run --locked python -m eval.e2e.trajectory /path/to/sessions.sqlite3`，可离线核验回放并查看工具统计，输出不含消息正文。`immediate` 包括同批已排队的调用；`next_decision` 跳过这些调用，按上次工具状态统计下一步动作。每条未成功的结果计一次，同批多个结果可能共用一次后续决策。重复调用也可能是修改后的必要复查。
+
+### 编程任务配对评测
+
+使用 [Exercism Python](https://github.com/exercism/python/tree/1cc1ba5719672d8cf2342c7b3e3cb5030f40d863/exercises/practice) 的 40 道公开练习，对比 Friday 与官方 nanobot-ai 0.4.2 的 AgentLoop。两组都能看到测试。独立沙箱恢复原版测试并检查提交的实现；端到端通过还要求模型正常给出最终答复。
+
+需要 Linux、Bubblewrap 和 /usr/bin/python3（3.12）。将 RUN 设为仓库外尚不存在的私有目录。配对实验与原七项验收分开计费，每题每组限时 300 秒、最多调用模型 10 次，合计上限 800 次。最后一条命令仅对已有结果离线复验。
+
+```bash
+sdk="$PWD/.friday/eval_cache/nanobot-sdk"
+uv pip install --python /usr/bin/python3 --target "$sdk" nanobot-ai==0.4.2
+PYTHONPATH="$sdk" TIKTOKEN_CACHE_DIR="$sdk/tiktoken_cache" /usr/bin/python3 -P -S -B -c 'import tiktoken; tiktoken.get_encoding("cl100k_base")'
+FRIDAY_DATA_DIR=$(mktemp -d) uv run --locked pytest -q
+uv run --locked python -m eval.run_e2e_eval --paired "${RUN:?}"
+uv run --locked python -m eval.e2e.verify_pairs "${RUN:?}"
+```
+
+### 工程任务配对评测
+
+沿用上面的 SDK 环境，另设一个**全新的私有目录**。20 题中有 8 道上游项目历史缺陷修复；其余为自拟场景：4 道基于 CPython 文档与源码的迁移核验、4 道基于 FiveThirtyEight 数据的并行分析、4 道本地提交落盘后强制中断的恢复任务。分别记录产物正确性和端到端通过情况；后者还要求正常答复，协作题须有子任务执行时间重叠的证据，恢复题须实际中断并重启。
+
+第一条命令验证隐藏用例在上游修复前失败、修复后通过。首次准备素材需要网络。第二条命令**产生费用**：单轮每题每组最多 300 秒、20 次请求，子代理和重启共用额度，全轮最多 800 次。最后一条命令只做离线复核。
+
+```bash
+uv run --locked python -m eval.e2e.issues
+uv run --locked python -m eval.run_e2e_eval --engineering "${ENGINEERING_RUN:?}"
+uv run --locked python -m eval.e2e.verify_pairs "${ENGINEERING_RUN:?}"
+```
+
 ## 使用限制与中断处理
 
 Shell 使用 Bash 的 `pipefail`，管道前段失败会反映到工具状态。大输出以预览和 `read_spill` 句柄返回；超过 8 MiB 会停止命令并仅保留前 8 MiB。只读模式不允许创建临时文件，可用 `.venv/bin/python -B -m pytest -s -p no:cacheprovider --collect-only` 收集测试。需要创建缓存的 `uv run` 请使用 `workspace-write`。
 
 看大文件时，可以让 Friday 只读相关行。`read_file` 的 `start_line` 和 `end_line` 从第 1 行算起，包含首尾两行。按行读取支持最大 8 MiB 的文件，单次最多返回 64 KiB。工具输出超过 `FRIDAY_SPILL_CHARS`（默认 16,384 个字符）时会转存到当前会话。`read_spill` 默认读取 4,096 个字符，单次最多 8,192 个字符。
 
+让 Friday 比较工作区内两个文件或目录时，`compare_paths` 按字节比较内容，列出从基线到目标新增、删除、修改和不变的文件，忽略元数据和空目录。遇到链接、凭据路径、不可读文件或超限时会报错，不会返回不完整的清单。每侧最多 2,048 项、8 MiB，输出上限 64 KiB。
+
 普通任务每轮最多有 20 步可以调用工具，最后 3 步会提醒模型剩余次数。用完 20 步后，Friday 会再发起一次不带工具的请求，让模型根据已有证据回答，并说明哪些信息还没确认。
 
-普通任务每轮限时 10 分钟。单次工具审批最多等待 2 分钟，等待时间计入整轮限时。剩余 2 分钟时停止等待审批，不再派发新工具，下一步用已有结果回答。已启动的工具和模型请求仍可能触及整轮限时。此时先用 `/trace` 检查执行情况，再用 `/continue` 继续。
+普通任务每轮限时 20 分钟。单次工具审批最多等待 2 分钟，等待时间计入整轮限时。剩余 2 分钟时停止等待审批，不再派发新工具，下一步用已有结果回答。已启动的工具和模型请求仍可能触及整轮限时。此时先用 `/trace` 检查执行情况，再用 `/continue` 继续。

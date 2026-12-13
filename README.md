@@ -53,7 +53,7 @@ Ask **“Trace a message from terminal input to the model request. Which functio
 - **Execution and recovery.** The [engine](src/friday_agent/engine.py) commits the assistant response and all requested calls to the [SQLite event log](src/friday_agent/store.py) before dispatch. A crash after execution but before recording a result leaves an `unknown` outcome. Check the workspace before repeating the action.
 - **Offline replay.** [Replay](src/friday_agent/replay.py) rebuilds requests from recorded events and compares them with the originals. No key, model call or command execution is needed. This checks the record, not the current contents of your files.
 - **Context and memory.** [Compaction](src/friday_agent/context.py) shortens long conversations while keeping the originals searchable. Set `FRIDAY_OBSERVER=1` to let the Observer extract preferences and tasks and the Reflector consolidate observations. These additional model calls are off by default.
-- **Tools and delegation.** [Policy](src/friday_agent/policy.py) checks actions against the current mode and grants. [Read-only subagents](src/friday_agent/delegation.py) can inspect the same workspace in parallel with separate histories. Each gets 1–6 tool-enabled steps (default 4) plus a final answer step.
+- **Tools and delegation.** [Workers](src/friday_agent/delegation/) can edit files, run commands, use skills and call MCP tools while the parent works. Each has a separate ledger and inherits the parent turn’s [permissions and approvals](src/friday_agent/policy.py).
 
 To inspect a session after exiting, replace `ID` with the ID from `list`:
 
@@ -62,6 +62,16 @@ uv run friday list
 uv run friday trace ID
 uv run friday replay ID --check
 ```
+
+## Working with agents
+
+Try “Have one worker implement JSON export and another named tests write the tests. Wire up the CLI yourself, then run the tests and check the exported file.”
+
+Use `/agents` to see the team, `/agent tests` to inspect that worker’s transcript and Esc to return. `/stop tests` interrupts that branch without undoing writes. Ask the parent to give tests a follow-up. Workers share the workspace: read before editing and re-read and merge on `WRITE_CONFLICT`. Shell commands and external editors bypass file-tool locks. Assign overlapping edits to one owner.
+
+`spawn_subagent` returns immediately. The default `fresh` starts with a standalone task; `fork` includes completed conversation history, excluding the current turn. `send_message` delivers at the next request boundary and wakes idle workers. `wait_agent` releases execution capacity while waiting. Completion notices go back to the parent. After restarting, continue the parent to collect pending results; inspect state before repeating an operation with an unknown outcome. Worker histories support separate replay and do not feed long-term memory.
+
+Defaults: three active workers (`FRIDAY_SUBAGENT_CONCURRENCY`), depth one (`FRIDAY_SUBAGENT_DEPTH`, 1–8) and 120 shared worker steps per root turn (`FRIDAY_SUBAGENT_STEPS`, also caps activations). Each activation gets up to 30 tool-enabled steps plus a final answer and 15 minutes, bounded by the remaining time in the 20-minute root turn.
 
 ## Conversations and workspaces
 
@@ -100,7 +110,7 @@ Only use this with trusted tasks, code and MCP servers. Switching via `Shift+Tab
 
 When the footer shows `sandbox none` and `approval off`, Friday runs shell commands without confinement, allows file tools to read and write outside the workspace, and skips per-call approvals for enabled tools, including MCP. This includes reading secrets, deleting files and changing remote resources, even with `--approval never`. OS account permissions still apply. Shell supervision, cancellation and timeouts remain active (120 seconds by default, up to 300).
 
-This mode applies across regular chats in the current process, including `/new`. Switch to `/mode workspace-write` or `/mode read-only` to restore confinement and the configured approval policy. Child sessions stay read-only. Continuing an interrupted task in a different workspace still requires confirmation.
+This mode applies across regular chats in the current process, including `/new`. Switch to `/mode workspace-write` or `/mode read-only` to restore confinement and the configured approval policy. Workers inherit the effective mode of the parent turn. Continuing an interrupted task in a different workspace still requires confirmation.
 
 ### Shell isolation and dependency installation
 
@@ -158,12 +168,45 @@ uv run --locked python -m eval.run_memory_eval --plan
 
 [Live runtime checks](eval/run_e2e_eval.py) and [memory evaluation](eval/run_memory_eval.py) use paid requests, a shared call budget and the fixed model `deepseek-flash`. Use the matching `FRIDAY_API_KEY`, `FRIDAY_BASE_URL` and `FRIDAY_MODEL` settings. The legacy `DEEPSEEK_API_KEY` and `DEEPSEEK_BASE_URL` pair is also supported. CLI evaluation disables automatic titles. Check `--help` and choose fresh private output paths before starting a run.
 
+A full seven-case run reserves calls for later cases from the remaining shared budget (65 calls per ledger). Unused calls roll forward. Compare `call_plan` with `usage.calls` for planned and actual calls. Task success and session replay are scored separately.
+
+To inspect tool behavior offline, run `uv run --locked python -m eval.e2e.trajectory /path/to/sessions.sqlite3` on a finished run. It verifies replay and prints counts without message text. `immediate` includes already queued calls; `next_decision` skips those and groups the next action by the preceding tool status. Each unsuccessful result counts once, even when several share a follow-up. A repeated call can be a valid check after a change.
+
+### Paired coding evaluation
+
+Compare Friday with the official nanobot-ai 0.4.2 AgentLoop on 40 [Exercism Python](https://github.com/exercism/python/tree/1cc1ba5719672d8cf2342c7b3e3cb5030f40d863/exercises/practice) problems. Both arms see the public tests. The isolated grader restores the original tests and checks the solution, not the agent’s self-report. End-to-end success also requires a real final answer.
+
+Requires Linux with Bubblewrap and /usr/bin/python3 (3.12). Set RUN to a **new private directory outside the checkout**. The paired run is separate from the seven checks: it makes paid requests, with at most 10 model calls and 300 s per task per arm, 800 calls total. The last command only regrades saved runs offline.
+
+```bash
+sdk="$PWD/.friday/eval_cache/nanobot-sdk"
+uv pip install --python /usr/bin/python3 --target "$sdk" nanobot-ai==0.4.2
+PYTHONPATH="$sdk" TIKTOKEN_CACHE_DIR="$sdk/tiktoken_cache" /usr/bin/python3 -P -S -B -c 'import tiktoken; tiktoken.get_encoding("cl100k_base")'
+FRIDAY_DATA_DIR=$(mktemp -d) uv run --locked pytest -q
+uv run --locked python -m eval.run_e2e_eval --paired "${RUN:?}"
+uv run --locked python -m eval.e2e.verify_pairs "${RUN:?}"
+```
+
+### Paired engineering tasks
+
+Use the same SDK setup and a **different, new private directory** for 20 additional tasks: eight historical package bugs, four migration audits using CPython documentation and source, four parallel analyses of FiveThirtyEight data, and four local dispatches interrupted after a durable write. Only the bug reports are upstream tasks. The other scenarios use custom prompts. Artifact checks are scored separately from completion, overlapping child work and restart evidence.
+
+The first command checks that the hidden regressions distinguish each original package from its upstream fix. Source preparation needs network access on a cold cache. The second command is **paid**: 300 seconds and 20 requests per task per arm, including all child and restart calls, up to 800 in one round. The last command is offline.
+
+```bash
+uv run --locked python -m eval.e2e.issues
+uv run --locked python -m eval.run_e2e_eval --engineering "${ENGINEERING_RUN:?}"
+uv run --locked python -m eval.e2e.verify_pairs "${ENGINEERING_RUN:?}"
+```
+
 ## Limits and interrupted turns
 
 Bash uses `pipefail` so a failing upstream command affects pipeline status. Large results return a preview and a `read_spill` handle. Beyond 8 MiB Friday stops the command and retains only the first 8 MiB. Read-only mode prevents temporary file creation; try `.venv/bin/python -B -m pytest -s -p no:cacheprovider --collect-only`. Use `workspace-write` for `uv run` when it needs a cache.
 
 For large files, ask for the relevant lines. `read_file` accepts inclusive, 1-based `start_line` and `end_line` (up to 64 KiB returned from files up to 8 MiB). Tool output above `FRIDAY_SPILL_CHARS` (default 16,384 characters) is saved in the session. `read_spill` reads 4,096 characters by default, up to 8,192 per call.
 
+Ask Friday to compare two files or directory trees in the workspace. `compare_paths` reports added, removed, changed and unchanged files from baseline to target by byte content. It ignores metadata and empty directories. Links, credential paths, unreadable files and oversized comparisons produce errors instead of partial results. Each side is limited to 2,048 entries and 8 MiB, with 64 KiB of output.
+
 A normal turn has up to 20 tool-enabled steps. Friday warns the model during the last three. If all 20 are used, one final request without tools asks the model to answer from the available evidence and flag remaining gaps.
 
-A normal turn has a 10-minute deadline. Each tool approval can wait up to two minutes within that limit. With two minutes left, Friday stops waiting for approvals and dispatching new tools, then requests an answer from existing results. In-flight tools and model requests may still reach the hard deadline. Inspect `/trace` before using `/continue`.
+A normal turn has a 20-minute deadline. Each tool approval can wait up to two minutes within that limit. With two minutes left, Friday stops waiting for approvals and dispatching new tools, then requests an answer from existing results. In-flight tools and model requests may still reach the hard deadline. Inspect `/trace` before using `/continue`.

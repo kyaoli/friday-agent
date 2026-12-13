@@ -22,13 +22,6 @@ BUCKETS = {
 ARMS = {"B0_recent", "B1_flat_rag", "friday_v2", "Hermes_0.19.0", "nanobot_0.4.2"}
 
 
-@pytest.fixture(scope="module")
-def cache():
-    if not CACHE.exists():
-        pytest.skip("Local eval cache is absent")
-    return CACHE
-
-
 def test_locomo_holdout_strata_and_hygiene():
     dev = locomo.read_manifest()
     holdout = locomo.read_manifest("holdout")
@@ -76,8 +69,10 @@ def test_longmemeval_holdout_strata_and_hygiene():
             assert re.fullmatch(date_pattern, session["date"])
 
 
-def test_longmemeval_regenerates_and_retains_all_sessions(cache):
-    root = cache / "longmemeval"
+def test_longmemeval_regenerates_and_retains_all_sessions():
+    root = CACHE / "longmemeval"
+    if not root.exists():
+        pytest.skip("Local LongMemEval cache is absent")
     dataset = longmemeval.read_dataset(root)
     expected = longmemeval.HOLDOUT.read_text(encoding="utf-8")
     assert json.dumps(longmemeval.freeze_holdout(dataset), indent=2) + "\n" == expected

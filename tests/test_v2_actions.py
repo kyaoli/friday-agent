@@ -6,12 +6,10 @@ import os
 from pathlib import Path
 import shlex
 import sys
-from types import SimpleNamespace
 
 import pytest
 
 from friday_agent import sandbox
-from friday_agent.delegation import child_batch_end, child_session_id, gather_children
 from friday_agent.policy import Policy, is_dangerous_command
 from friday_agent.runtime import Runtime
 from friday_agent.skills import SkillLibrary
@@ -288,78 +286,6 @@ async def test_full_access_bypasses_probes_and_restores_restrictions(tmp_path, m
     await rt.close()
 
 
-async def test_child_reads_parent_configured_workspace_and_has_no_write_tools(tmp_path):
-    provider = ScriptedProvider(
-        invocation("read_file", {"path": "note.txt"}, "read"),
-        invocation("write_file", {"path": "note.txt", "content": "changed"}, "write"),
-        invocation("run_shell", {"command": "cat note.txt"}, "shell"),
-        invocation("read_file", {"path": ".env"}, "credential"),
-        reply("parent workspace"),
-    )
-    runtime = Runtime(tmp_path / "data", workspace=tmp_path / "custom", provider=provider,
-                      mode="full-access", sandbox="none")
-    parent = runtime.store.create_session()["id"]
-    workspace = WorkspaceTools(runtime.workspace_for(parent), mode="full-access", sandbox="none")
-    workspace.write_file("note.txt", "unique parent data")
-    workspace.write_file(".env", "FIXTURE_VALUE=private-fixture")
-    tools = AgentTools(workspace, runtime=runtime, sid=parent)
-    assert all(tools.risk(name) == "blocked" for name in ("run_sandbox", "memory_read", "memory_write"))
-    turn = SimpleNamespace(sid=parent, number=1)
-    identity = tools.declaration_metadata("spawn_subagent", sid=parent, turn=1, step=1, call_id="child")
-    status, content = await tools.execute_call(
-        "spawn_subagent", '{"task":"Read note.txt","max_steps":5}',
-        call={"call_id": "child", **identity}, turn=turn, step=1,
-    )
-    assert status == "completed"
-    assert json.loads(content)["child_session_id"] == child_session_id(parent, 1, 1, "child")
-    assert runtime.store.memory_mode(identity["child_session_id"]) == "read_only"
-    results = [event["data"] for event in runtime.store.events(identity["child_session_id"])
-               if event["type"] == "tool/result"]
-    assert [data["status"] for data in results] == ["completed", "denied", "denied", "denied"]
-    assert results[0]["content"] == workspace.read_file("note.txt") == "unique parent data"
-    assert all(data["started_at"] is None for data in results[1:])
-    assert "private-fixture" not in json.dumps(provider.requests)
-    assert {entry["function"]["name"] for entry in provider.requests[0]["tools"]} == {
-        "read_file", "list_dir", "read_spill",
-    }
-
-
-async def test_one_child_tool_step_still_has_a_final_answer(tmp_path):
-    provider = ScriptedProvider(
-        invocation("spawn_subagent", {"task": "Read note.txt", "max_steps": 1}, "child"),
-        invocation("read_file", {"path": "note.txt"}, "read"),
-        reply("child answer"), reply("parent answer"),
-    )
-    rt = Runtime(tmp_path / "data", workspace=tmp_path / "workspace", provider=provider)
-    rt.prepare_workspace()
-    (rt.workspace / "note.txt").write_text("child evidence")
-    sid = rt.store.create_session()["id"]
-    assert await rt.run_turn(sid, "delegate") == "completed"
-    _, read, final, parent = provider.requests
-    assert "read_file" in {tool["function"]["name"] for tool in read["tools"]}
-    assert "tools" not in final and "child evidence" in str(final["messages"])
-    assert "child answer" in str(parent["messages"])
-    await rt.close()
-
-
-async def test_spawn_batch_preserves_order_and_write_boundary():
-    calls = [
-        {"name": "spawn_subagent", "risk": "delegation", "child_session_id": "first"},
-        {"name": "read_file", "risk": "read_only"},
-        {"name": "spawn_subagent", "risk": "delegation", "child_session_id": "second"},
-        {"name": "write_file", "risk": "workspace_write"},
-        {"name": "spawn_subagent", "risk": "delegation", "child_session_id": "third"},
-    ]
-
-    async def execute(turn, step, call, *, grouped):
-        assert grouped
-        return call["name"]
-
-    end = child_batch_end(calls, 0)
-    assert end == 3
-    assert await gather_children(None, 1, calls[:end], execute) == ["spawn_subagent", "read_file", "spawn_subagent"]
-
-
 @pytest.mark.parametrize("mode", ["read-only", "workspace-write"])
 async def test_external_read_grants_stay_in_one_session(tmp_path, mode):
     root = tmp_path / "project"
@@ -604,6 +530,33 @@ def mounted():
     return sandbox.select_sandbox("bubblewrap")[0]
 
 
+@pytest.mark.parametrize("backend", ["landlock", "bubblewrap"])
+async def test_restricted_python_ignores_host_path_shadow(tmp_path, monkeypatch, backend, request):
+    if backend == "bubblewrap":
+        request.getfixturevalue("mounted")
+    shadow = tmp_path / "bin/python3"
+    shadow.parent.mkdir()
+    shadow.write_text("#!/bin/sh\necho shadow")
+    shadow.chmod(0o700)
+    monkeypatch.setenv("PATH", str(shadow.parent) + os.pathsep + os.environ["PATH"])
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "data.csv").write_text("1,2,3\n")
+    code = 'import csv; print(sum(map(int, next(csv.reader(open("data.csv"))))))'
+    provider = ScriptedProvider(
+        invocation("run_shell", {"command": "python3 -c " + shlex.quote(code)}, "system"),
+        invocation("run_shell", {"command": str(shadow)}, "external"),
+        reply("done"),
+    )
+    rt = Runtime(tmp_path / "state", workspace=root, provider=provider, sandbox=backend, approval="never")
+    sid = rt.store.create_session()["id"]
+    await rt.run_turn(sid, "check Python")
+    system, external = [e["data"] for e in rt.store.events(sid) if e["type"] == "tool/result"]
+    await rt.close()
+    assert system["status"] == "completed" and system["content"] == "6\n"
+    assert external["status"] == "denied"
+
+
 async def test_mounted_virtualenv_with_external_interpreter_alias(tmp_path, mounted):
     root = tmp_path / "work"
     interpreter = Path(sys.executable).resolve()
@@ -768,7 +721,7 @@ def test_uv_run_uses_project_interpreter_not_friday_environment(tmp_path, monkey
     root = tmp_path / "root"
     (root / "app/.venv/bin").mkdir(parents=True)
     (root / "app/.venv/bin/python").symlink_to("/usr/bin/python3")
-    monkeypatch.setattr("shutil.which", lambda name: sys.executable if name == "python" else None)
+    monkeypatch.setattr("shutil.which", lambda name, path=None: sys.executable if name == "python" else None)
     assert not list(_shell_paths(root, "cd app && uv run --locked python main.py"))
 
 
@@ -784,3 +737,31 @@ async def test_shell_distinguishes_startup_from_command_output(tmp_path):
     status, content = await shell(workspace, "touch should-not-run")
     assert status == "error" and json.loads(content)["kind"] == "SANDBOX_START_FAILED"
     assert not (workspace.root / "should-not-run").exists()
+
+
+@pytest.mark.parametrize("backend", ["landlock", "bubblewrap"])
+async def test_quoted_python_stdin_division_keeps_external_checks(tmp_path, backend, request):
+    from friday_agent.access import WorkspaceAccess
+
+    if backend == "bubblewrap":
+        request.getfixturevalue("mounted")
+    outside = tmp_path / "outside"
+    outside.write_text("private")
+    root = tmp_path / "work"
+    access = WorkspaceAccess(root, tmp_path / "state")
+    workspace = WorkspaceTools(root, sandbox=backend, access=access)
+    policy = Policy(approval="never", access=access)
+    command = "cd . && python3 - <<'PY'\nvalues = [3, 5]\nprint(sum(values) / len(values))\nPY"
+    assert (await policy.authorize("run_shell", {"command": command}, "approval"))[0]
+    assert await shell(workspace, command) == ("completed", "4.0\n")
+    for args in (
+        {"command": command, "read_paths": [str(outside)]},
+        {"command": command + "\ncat ../outside"},
+        {"command": command + "\ncat /"},
+        {"command": command + "\necho unsafe > ../outside"},
+        {"command": command + "\nsudo true"},
+        {"command": command.replace("values = [3, 5]", "print(open('../outside').read())")},
+        {"command": command.replace("values = [3, 5]", "print('/')")},
+    ):
+        assert not (await policy.authorize("run_shell", args, "approval"))[0], args
+    assert not access.read and outside.read_text() == "private"

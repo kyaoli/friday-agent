@@ -60,6 +60,8 @@ class TuiController:
         self.closing = False
         self.started = 0
         self.operation = ""
+        self.inspecting = None
+        self.agent_command = None
 
     @property
     def effective_mode(self):
@@ -68,7 +70,7 @@ class TuiController:
     @property
     def sandbox_label(self):
         if self.child:
-            return "no shell"
+            return "history"
         try:
             return effective_sandbox(self.mode, self.rt.sandbox_for(self.mode))
         except ConfigurationError:
@@ -100,7 +102,7 @@ class TuiController:
 
     async def set_mode(self, value):
         if self.child:
-            self.notice("Child session · read-only")
+            self.notice("Child history · change mode in the parent")
             return
         if value == "full-access" and self.mode != value:
             if not await self.confirm(*FULL_ACCESS_PROMPT):
@@ -145,6 +147,7 @@ class TuiController:
         if generation != self.generation:
             return
         self.child = self.rt.store.memory_mode(sid) == "read_only"
+        self.set_agents([] if self.child else self.rt.agents.list(sid))
         self.state = Transcript(sid)
         self.state.reconcile(events)
         if warning := self.rt.workspace_warning(sid, events):
@@ -152,6 +155,27 @@ class TuiController:
         self.totals = totals
         self.scroll = None
         self.invalidate()
+
+    def set_agents(self, rows):
+        self.agents = rows
+        self.agents_updated = monotonic()
+
+    async def inspect_agent(self, name, sid):
+        events = await asyncio.to_thread(read_session_events, self.rt.store.path, sid)
+        snapshot = Transcript(sid, max(1, len(events)))
+        snapshot.reconcile(events)
+        if not snapshot.blocks:
+            snapshot.append(Block("note", name, "No recorded steps yet."))
+        self.inspecting = snapshot
+        self.inspection_name = name
+        self.parent_scroll, self.scroll = self.scroll, None
+        self.invalidate()
+
+    def dismiss_inspection(self):
+        if self.inspecting:
+            self.inspecting = None
+            self.scroll = self.parent_scroll
+            self.invalidate()
 
     async def refresh(self):
         generation = self.generation
@@ -200,7 +224,10 @@ class TuiController:
 
     async def turn(self, prompt):
         async def emit(frame):
-            self.state.feed(frame)
+            if frame["type"] == "agents":
+                self.set_agents(frame["agents"])
+            else:
+                self.state.feed(frame)
             self.invalidate()
 
         had_title = bool(self.sessions[self.state.sid].title)
@@ -216,13 +243,25 @@ class TuiController:
             task.add_done_callback(self.title_tasks.discard)
 
     def submit(self):
-        if self.task or self.closing:
-            return
         line = self.editor.text.strip()
-        if not line:
+        if not line or self.closing or self.agent_command:
             return
+        name = line.split()[0] if line.startswith("/") else "Turn"
+        if self.task and (self.operation != "Turn" or name not in commands.AGENT_COMMANDS):
+            return
+        if self.inspecting and name not in commands.AGENT_COMMANDS:
+            self.notice("Press Esc to return to the parent session")
+            return
+        if self.state.sid.startswith("sub_") and name in ("Turn", "/continue", "/compact", "/observe"):
+            self.notice("Agent history only · continue in the parent session")
+            return
+        self.dismiss_inspection()
         self.editor.buffer.reset(append_to_history=not line.startswith("/"))
-        self.start_operation(line.split()[0] if line.startswith("/") else "Turn", self.perform(line))
+        if self.task:
+            self.agent_command = asyncio.create_task(self.perform(line))
+            self.agent_command.add_done_callback(self.finished)
+        else:
+            self.start_operation(name, self.perform(line))
 
     def start_operation(self, name, operation):
         self.started = monotonic()
@@ -246,6 +285,8 @@ class TuiController:
     def finished(self, task):
         if self.task is task:
             self.task = None
+        if self.agent_command is task:
+            self.agent_command = None
         if not task.cancelled() and (error := task.exception()) is not None:
             self.add(Block("note", "Request failed", str(error)))
         self.invalidate()
@@ -280,6 +321,8 @@ class TuiController:
             if task:
                 self.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+            if self.agent_command:
+                await asyncio.gather(self.agent_command, return_exceptions=True)
             await asyncio.gather(*self.title_tasks)
         return 0
 

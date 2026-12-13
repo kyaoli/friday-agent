@@ -71,6 +71,8 @@ def _bubblewrap(workspace_fd, grants, mode, tmpdir, command, links):
     # Build an empty root, not a read-only view of the user's entire home.
     args = [*_BWRAP, "--proc", "/proc", "--dev", "/dev", "--perms", "0700", "--tmpfs", tmpdir,
             "--ro-bind", os.path.abspath(__file__), _RUNNER]
+    if os.getenv("FRIDAY_BWRAP_UNSHARE_NET") == "1":
+        args.append("--unshare-net")
     reserved = [Path(_RUNNER), Path(tmpdir), Path("/proc"), Path("/dev"), Path("/sys")]
     for name in (*_SYSTEM_DIRS, *_SYSTEM_FILES):
         path = Path(name)

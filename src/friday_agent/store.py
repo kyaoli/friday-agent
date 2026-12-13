@@ -23,6 +23,8 @@ class SessionEvent(TypedDict):
 
 Record = tuple[str, dict[str, Any]]
 EVENT_TYPES = frozenset({
+    "agent/spawned", "agent/started", "agent/message_sent", "agent/message_received",
+    "agent/completed", "agent/failed", "agent/cancelled", "agent/closed",
     "turn/start", "step/start", "system/message", "user/message",
     "assistant/message", "assistant/attempt", "tool/call", "tool/result",
     "step/end", "turn/end", "mcp/discovery", "compaction/summary", "compaction/micro",
@@ -58,6 +60,12 @@ CREATE TABLE IF NOT EXISTS events (
     data TEXT NOT NULL,
     PRIMARY KEY(session_id, seq)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS agent_inbox ON events(json_extract(data,'$.recipient'))
+WHERE type='agent/message_sent';
+CREATE UNIQUE INDEX IF NOT EXISTS agent_receipts ON events(session_id,json_extract(data,'$.message_id'))
+WHERE type='agent/message_received';
+CREATE INDEX IF NOT EXISTS agent_tree ON events(json_extract(data,'$.root_session_id'))
+WHERE type='agent/spawned';
 CREATE INDEX IF NOT EXISTS events_memory_qa ON events(session_id)
 WHERE type='turn/start' AND json_extract(data,'$.memory_qa')=1;
 CREATE TRIGGER IF NOT EXISTS events_contiguous BEFORE INSERT ON events

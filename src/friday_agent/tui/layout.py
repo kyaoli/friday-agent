@@ -101,24 +101,25 @@ class Viewport(UIControl):
             for value in (pending.name, pending.reason, arguments):
                 lines.extend(split_lines(fragments(Text(clean(value)), max(1, width), ui.palette)))
         elif not self.modal:
-            if not ui.state.seq and not ui.state.blocks and not ui.state.draft:
-                welcome = Text("Session  " + ui.state.sid[:10] + "\n", style=ui.palette.fg)
+            state = ui.inspecting or ui.state
+            if not state.seq and not state.blocks and not state.draft:
+                welcome = Text("Session  " + state.sid[:10] + "\n", style=ui.palette.fg)
                 welcome.append(f"{clean(ui.rt.model)}  ·  {ui.effective_mode}  ·  {ui.theme_choice}", ui.palette.accent)
                 welcome.append("\nShift+Tab mode · / commands · F3 theme · Ctrl+O tools · F2 header", ui.palette.muted)
                 card = Panel(welcome, title="Friday", title_align="left", border_style=ui.palette.border,
                              expand=False, padding=(0, 1))
                 lines.extend(split_lines(fragments(card, width, ui.palette)))
-            if ui.state.trimmed:
+            if state.trimmed:
                 lines.append([("class:muted", "/older to load previous messages")])
-            for block in ui.state.blocks:
+            for block in state.blocks:
                 expanded = ui.expanded and block.kind == "tool"
                 if expanded and block.spill.startswith("spill_"):
-                    path = ui.rt.root / "spills" / ui.state.sid / block.spill
+                    path = ui.rt.root / "spills" / state.sid / block.spill
                     block = replace(block, spill=str(path))
                 lines.extend(settled_lines(block, max(1, width), expanded, ui.palette))
                 lines.append([])
-            if ui.state.draft:
-                draft = Block("assistant", "Friday", ui.state.draft)
+            if state.draft:
+                draft = Block("assistant", "Friday", state.draft)
                 lines.extend(split_lines(render(draft, max(1, width), palette=ui.palette)))
         self.height = max(1, height)
         self.maximum = max(0, len(lines) - self.height)
@@ -161,8 +162,20 @@ def build(ui, history):
         return min(8, rows)
 
     completer = SlashCompleter(ui)
+
+    def prompt_hint():
+        if ui.inspecting:
+            hint = "PgUp/PgDn scroll · Ctrl+O tool details"
+        elif ui.state.sid.startswith("sub_"):
+            hint = "Agent history · /resume to switch sessions"
+        elif len(ui.agents) > 1:
+            hint = "/agents list · /agent NAME inspect · /stop NAME interrupt"
+        else:
+            hint = "Ask Friday anything · / commands · Shift+Tab mode · F3 theme"
+        return [("class:muted", hint)]
+
     placeholder = ConditionalProcessor(
-        AfterInput([("class:muted", "Ask Friday anything · / commands · Shift+Tab mode · F3 theme")]),
+        AfterInput(prompt_hint),
         Condition(lambda: not ui.editor.text and not ui.approval))
     ui.editor = TextArea(multiline=True, wrap_lines=True, prompt=[("class:header", "❯ ")], history=history,
                          completer=completer, complete_while_typing=True, auto_suggest=AutoSuggestFromHistory(),
@@ -172,11 +185,36 @@ def build(ui, history):
     def bar(text, style="muted"):
         return Window(FormattedTextControl(text), height=1, style="class:" + style, wrap_lines=False)
 
+    def active_agents():
+        if ui.approval or ui.inspecting or not ui.task or ui.operation != "Turn":
+            return []
+        return [a for a in ui.agents if a["agent_id"] != ui.state.sid
+                and a["status"] in ("queued", "running", "waiting")]
+
+    def agent_lines():
+        rows = active_agents()
+        parts = []
+        for index, agent in enumerate(rows[:3]):
+            if index:
+                parts.append(("", "\n"))
+            marker = "●" if agent["status"] == "running" else "○"
+            label = clean(agent["name"])
+            elapsed = agent["elapsed"] + monotonic() - ui.agents_updated
+            parts.append(("class:header", f"  {marker} {label}  "))
+            parts.append(("", f"{agent['status']}  {elapsed:.0f}s  "))
+            if index == 2 and len(rows) > 3:
+                parts.append(("class:muted", f"+{len(rows)-3} · /agents"))
+            else:
+                parts.append(("class:muted", " ".join(clean(agent["activity"]).split())))
+        return parts
+
     def activity():
         if ui.select_text:
             return "  Drag to select text · F4 to restore wheel scrolling"
         if ui.feedback_until > monotonic():
             return "  " + clean(ui.feedback)
+        if ui.inspecting:
+            return f"  Esc to return · {clean(ui.inspection_name)} · transcript snapshot"
         if ui.scroll is not None:
             return "  ↑ Scrolled · PgDn to jump to bottom"
         if not ui.task:
@@ -187,6 +225,9 @@ def build(ui, history):
         return f"  {spinner} {clean(label)}  {elapsed:.0f}s  ·  Ctrl+C cancel"
 
     def footer():
+        if ui.inspecting or ui.state.sid.startswith("sub_"):
+            sid = (ui.inspecting or ui.state).sid
+            return [("class:header", " Agent history  "), ("", sid)]
         mode = ui.effective_mode
         pill = " " + mode + " "
         turns = ui.totals["turns"]
@@ -211,9 +252,13 @@ def build(ui, history):
         cmd, space, arg = line.partition(" ")
         definition = DEFINITIONS.get(cmd)
         choice = state.current_completion if state else None
-        needs_session = cmd in ("/resume", "/switch")
-        complete_line = definition and not needs_session and (not space or arg in completer.arguments(cmd))
-        if execute_exact and needs_session and (arg or choice):
+        needs_name = cmd in ("/resume", "/switch", "/agent", "/stop")
+        complete_line = definition and not needs_name and (not space or arg in completer.arguments(cmd))
+        if needs_name and not space and choice is None:
+            buffer.insert_text(" ")
+            buffer.start_completion()
+            return
+        if execute_exact and needs_name and (arg or choice):
             ui.submit()
             return
         if execute_exact and complete_line and (choice is None or buffer.text == line):
@@ -247,6 +292,10 @@ def build(ui, history):
     @kb.add("escape", filter=menu_open & ~pending)
     def dismiss(event):
         buffer.cancel_completion()
+
+    @kb.add("escape", filter=~menu_open & ~pending & Condition(lambda: bool(ui.inspecting)))
+    def dismiss_agent(event):
+        ui.dismiss_inspection()
 
     @kb.add("up", filter=menu_open & ~pending)
     @kb.add("down", filter=menu_open & ~pending)
@@ -348,6 +397,8 @@ def build(ui, history):
                                                 Window(width=1, char="│", style="class:approval")]),
                                         bar(lambda: edge("╰", "╯"), "approval")]), pending)
     def header_text():
+        if ui.inspecting:
+            return "  FRIDAY   ·   " + clean(ui.inspection_name)
         path = clean(ui.rt.workspace)
         title = clean(ui.sessions[ui.state.sid].title or "New session")
         label = f"  FRIDAY   ·   {path}"
@@ -357,7 +408,11 @@ def build(ui, history):
 
     root = HSplit([
         ConditionalContainer(bar(header_text, "header"), Condition(lambda: ui.header)),
-        Window(transcript), pane, bar(activity),
+        Window(transcript),
+        ConditionalContainer(Window(FormattedTextControl(agent_lines), wrap_lines=False,
+                                    height=lambda: min(3, len(active_agents()))),
+                             Condition(lambda: bool(active_agents()))),
+        pane, bar(activity),
         Window(height=1, char="─", style="class:input-rule"), ui.editor,
         Window(height=1, char="─", style="class:input-rule"),
         CompletionsMenu(max_height=10, scroll_offset=1, extra_filter=~pending),

@@ -9,10 +9,13 @@ import os
 from pathlib import Path
 import stat
 import sys
+from threading import Lock
 import uuid
+from weakref import WeakValueDictionary
 
 from .access import external_path
 from .mcp_client import connect_servers
+from .policy import is_credential_path
 from .sandbox import SHELL_READY, effective_sandbox, normalize_mode
 
 LIMIT = 64 * 1024
@@ -20,6 +23,21 @@ RANGED_FILE_LIMIT = 8 * 1024 * 1024
 SHELL_LIMIT = 8 * 1024 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+
+
+# All file tools in this process share the lock for a destination. Shell
+# commands and external editors do not participate in this protocol.
+_path_locks = WeakValueDictionary()
+_registry_lock = Lock()
+
+
+def _path_lock(path):
+    with _registry_lock:
+        return _path_locks.setdefault(path, Lock())
+
+
+def _version(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def _tool(name, description, properties, required):
@@ -40,9 +58,14 @@ SCHEMAS = [
           "Whole files or returned ranges: up to 64 KiB; ranged source files: up to 8 MiB.",
           {"path": PATH, "start_line": {"type": "integer", "minimum": 1},
            "end_line": {"type": "integer", "minimum": 1}}, ["path"]),
-    _tool("write_file", "Create or replace a UTF-8 file, creating parent directories.",
+    _tool("write_file", "Create or replace a UTF-8 file, creating parent directories. "
+          "Read existing files first with read_file; re-read and merge on WRITE_CONFLICT.",
           {"path": PATH, "content": {"type": "string"}}, ["path", "content"]),
     _tool("list_dir", "List names in one directory (default .).", {"path": PATH}, []),
+    _tool("compare_paths", "Compare two workspace files or directory trees by bytes, baseline to target. "
+          "Returns relative file paths grouped by change. Ignores metadata and empty directories. "
+          "No links or credentials. Each side: up to 2048 entries and 8 MiB.",
+          {"baseline": {"type": "string"}, "target": {"type": "string"}}, ["baseline", "target"]),
     _tool("run_shell", "Run Bash with pipefail in the workspace. Large results use read_spill. Limit: 8 MiB. "
           "Restricted shells block chmod and timestamp updates even in the workspace. If package installation "
           "fails on those operations, report the blocker and give the user the command instead of retrying. "
@@ -79,10 +102,13 @@ async def _close_supervisor(spawn):
 async def _supervised(command, directory, timeout_seconds, mode, sandbox, grants, links):
     supervisor = Path(__file__).with_name("sandbox.py")
     path = os.getenv("PATH", os.defpath) if mode == "full-access" else os.defpath
+    env = {"PATH": path, "LC_ALL": "C.UTF-8"}
+    if sandbox == "bubblewrap" and os.getenv("FRIDAY_BWRAP_UNSHARE_NET") == "1":
+        env["FRIDAY_BWRAP_UNSHARE_NET"] = "1"
     spawn = asyncio.create_task(asyncio.create_subprocess_exec(
         sys.executable, "-I", str(supervisor), mode, sandbox, str(directory), command, json.dumps(grants),
         json.dumps(links),
-        env={"PATH": path, "LC_ALL": "C.UTF-8"},
+        env=env,
         pass_fds=(directory, *grants), start_new_session=True, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     ))
@@ -148,6 +174,7 @@ class WorkspaceTools:
 
     def __init__(self, root: Path, *, mode="workspace-write", sandbox="landlock", create=True, access=None):
         self.mode = normalize_mode(mode)
+        self._versions = {}
         self.access = None if self.mode == "full-access" else access
         self.sandbox = effective_sandbox(self.mode, sandbox)
         long_shell = self.mode == "full-access" or (self.sandbox == "bubblewrap" and self.mode == "workspace-write")
@@ -162,6 +189,11 @@ class WorkspaceTools:
                 "Run Bash with pipefail. Use foreground commands; background jobs end with the shell. "
                 "Large results use read_spill. Limit: 8 MiB. Verify access before inferring missing files."
             )
+        shell["description"] += (
+            " Inspect file types before traversing. Use compare_paths to cross-check file changes. "
+            "Preserve exit codes and use the requested tools for required checks. Verify each deliverable "
+            "against the request before reporting completion, not just a successful exit."
+        )
         if long_shell:
             shell["description"] += " For installs like uv sync use timeout_seconds=300."
         if self.mode == "full-access":
@@ -217,12 +249,19 @@ class WorkspaceTools:
         source = self._read_path(path)
         if source == self.root:
             raise ValueError("expected a file path")
-        with open_directory(source.parent) as parent:
-            with os.fdopen(os.open(source.name, FILE_FLAGS, dir_fd=parent), "rb") as file:
-                info = os.fstat(file.fileno())
+        with _path_lock(source):
+            try:
+                with open_directory(source.parent) as parent:
+                    fd = os.open(source.name, FILE_FLAGS, dir_fd=parent)
+            except FileNotFoundError:
+                self._versions[source] = None
+                raise
+            with os.fdopen(fd, "rb") as file:
+                info = os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
                     raise ValueError(f"expected a single-link regular file of at most {limit // 1024} KiB")
                 yield file
+                self._versions[source] = _version(info)
 
     def read_file(self, path, start_line=None, end_line=None):
         for line in (start_line, end_line):
@@ -251,9 +290,9 @@ class WorkspaceTools:
                         data.extend(raw)
                         if len(data) > LIMIT:
                             break
-        if len(data) > LIMIT:
-            raise ValueError("result exceeds 64 KiB; request fewer lines")
-        return data.decode("utf-8")
+            if len(data) > LIMIT:
+                raise ValueError("result exceeds 64 KiB; request fewer lines")
+            return data.decode("utf-8")
 
     def write_file(self, path, content):
         if self.mode == "read-only":
@@ -269,14 +308,17 @@ class WorkspaceTools:
             destination = self.root.joinpath(*self._parts(path))
         if destination == self.root or not destination.name:
             raise ValueError("expected a file path")
-        with open_directory(destination.parent, create=True) as parent:
+        with _path_lock(destination), open_directory(destination.parent, create=True) as parent:
             try:
-                mode = os.stat(destination.name, dir_fd=parent, follow_symlinks=False).st_mode
+                info = os.stat(destination.name, dir_fd=parent, follow_symlinks=False)
             except FileNotFoundError:
-                pass
+                current = None
             else:
-                if not stat.S_ISREG(mode):
+                if not stat.S_ISREG(info.st_mode):
                     raise ValueError("destination must be a regular file")
+                current = _version(info)
+            if destination in self._versions and current != self._versions[destination]:
+                raise ValueError(f"WRITE_CONFLICT: {path} changed. Re-read it and merge before writing.")
             temp = f".write-{uuid.uuid4().hex}"
             fd = os.open(temp, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600, dir_fd=parent)
             try:
@@ -284,7 +326,8 @@ class WorkspaceTools:
                     stream.write(data)
                     stream.flush()
                     os.fsync(stream.fileno())
-                os.replace(temp, destination.name, src_dir_fd=parent, dst_dir_fd=parent)
+                    os.replace(temp, destination.name, src_dir_fd=parent, dst_dir_fd=parent)
+                    self._versions[destination] = _version(os.fstat(fd))
             finally:
                 try:
                     os.unlink(temp, dir_fd=parent)
@@ -298,6 +341,65 @@ class WorkspaceTools:
         result = json.dumps(sorted(names), ensure_ascii=False)
         if len(names) > 2048 or len(result.encode()) > LIMIT:
             raise ValueError("directory listing exceeds the output limit")
+        return result
+
+    def _file_snapshot(self, path):
+        # Never resolve through grants or symlinks, even for a full-access shell.
+        parts = self._parts(path)
+        files = {}
+        left = RANGED_FILE_LIMIT
+        entries = 0
+
+        def visit(parent, name, relative):
+            nonlocal left, entries
+            if is_credential_path(str(Path(path) / relative)):
+                raise ValueError("credential paths cannot be compared")
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode):
+                fd = os.open(name, DIR_FLAGS, dir_fd=parent)
+                try:
+                    with os.scandir(fd) as children:
+                        for child in children:
+                            entries += 1
+                            if entries > 2048:
+                                raise ValueError("comparison exceeds 2048 entries")
+                            visit(fd, child.name, relative / child.name)
+                    after = os.fstat(fd)
+                finally:
+                    os.close(fd)
+            elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                if info.st_size > left:
+                    raise ValueError("comparison exceeds 8 MiB")
+                with os.fdopen(os.open(name, FILE_FLAGS, dir_fd=parent), "rb") as source:
+                    if _version(os.fstat(source.fileno())) != _version(info):
+                        raise ValueError("file changed during comparison")
+                    data = source.read(info.st_size + 1)
+                    after = os.fstat(source.fileno())
+                if len(data) != info.st_size:
+                    raise ValueError("incomplete file read")
+                left -= len(data)
+                files[str(relative)] = data
+            else:
+                raise ValueError("comparison requires directories or single-link regular files")
+            if _version(info) != _version(after):
+                raise ValueError("path changed during comparison")
+
+        with self._directory(parts[:-1]) as parent:
+            visit(parent, parts[-1] if parts else ".", Path("."))
+        return files
+
+    def compare_paths(self, baseline, target):
+        old = self._file_snapshot(baseline)
+        new = self._file_snapshot(target)
+        if ("." in old) != ("." in new):
+            raise ValueError("compare two files or two directories")
+        groups = {"added": sorted(new.keys() - old.keys()), "removed": sorted(old.keys() - new.keys()),
+                  "changed": [], "unchanged": []}
+        for path in sorted(old.keys() & new.keys()):
+            groups["unchanged" if old[path] == new[path] else "changed"].append(path)
+        result = json.dumps({"baseline": baseline, "target": target, **groups}, ensure_ascii=False)
+        if len(result.encode()) > LIMIT:
+            raise ValueError("comparison output exceeds 64 KiB; compare smaller subtrees")
         return result
 
     async def run_shell(self, command, timeout_seconds=10, *, grant=None):
@@ -337,7 +439,7 @@ class WorkspaceTools:
                     return "denied", "WRITE_GRANT_REQUIRED: Command did not run."
                 params.setdefault("timeout_seconds", self.shell_default)
                 return "completed", await self.run_shell(**params, grant=grant)
-            if name not in {"read_file", "write_file", "list_dir"}:
+            if name not in {"read_file", "write_file", "list_dir", "compare_paths"}:
                 raise ValueError("unknown tool")
             return "completed", getattr(self, name)(**params)
         except TimeoutError:
@@ -348,7 +450,9 @@ class WorkspaceTools:
 
 _EXTERNAL_READS = frozenset({"read_file", "list_dir", "read_spill", "load_skill"})
 _LOCAL_RISKS = {name: "read_only" for name in _EXTERNAL_READS | {"session_search", "read_session"}}
-_LOCAL_RISKS.update(write_file="workspace_write", spawn_subagent="delegation")
+_LOCAL_RISKS.update(compare_paths="read_only", write_file="workspace_write", spawn_subagent="delegation", send_message="delegation",
+                    wait_agent="delegation", list_agents="delegation", interrupt_agent="delegation",
+                    close_agent="delegation")
 _HISTORY_ARGUMENTS = {
     "session_search": ("query", "limit"),
     "read_session": ("session_label", "start_turn", "end_turn"),
@@ -372,7 +476,7 @@ def validate_workspace(root, data, mode, sid=None):
 
 class AgentTools:
     def __init__(self, workspace: WorkspaceTools | Path, *, runtime=None, sid=None,
-                 memory_qa=False, question_date=None, history_cutoff=None, mode=None, sandbox=None):
+                 worker=None, memory_qa=False, question_date=None, history_cutoff=None, mode=None, sandbox=None):
         from .skills import SkillLibrary
 
         if not isinstance(workspace, WorkspaceTools):
@@ -389,7 +493,7 @@ class AgentTools:
         self.history_cutoff = history_cutoff
         external = runtime is not None and runtime.store.memory_mode(sid) == "read_only"
         self.allowed = None
-        if external:
+        if external and not worker:
             self.allowed = _EXTERNAL_READS
         elif memory_qa:
             self.allowed = frozenset({"session_search", "read_session"})
@@ -408,11 +512,15 @@ class AgentTools:
                   ["name"]),
         ]
         if runtime is not None:
-            from .delegation import SPAWN_SCHEMA
+            from .delegation.tools import SCHEMAS
             from .memory import MEMORY_SCHEMAS
             from .spill import READ_SPILL_SCHEMA
 
-            self._local_schemas.extend([READ_SPILL_SCHEMA, *MEMORY_SCHEMAS, SPAWN_SCHEMA])
+            self._local_schemas.extend([READ_SPILL_SCHEMA, *MEMORY_SCHEMAS])
+            self._local_schemas.extend(schema for schema in SCHEMAS if not worker
+                                       or worker.depth < runtime.agents.depth
+                                       or schema["function"]["name"] not in {
+                                           "spawn_subagent", "interrupt_agent", "close_agent"})
         if workspace.mode == "read-only":
             self._local_schemas = [schema for schema in self._local_schemas
                                    if schema["function"]["name"] != "write_file"]
@@ -463,7 +571,7 @@ class AgentTools:
             return "error", "Tool is outside this session's permissions."
         if name == "run_shell":
             return await self.workspace.execute(name, arguments, grant=call.get("shell_grant"))
-        if name != "spawn_subagent" or self.runtime is None:
+        if self.risk(name) != "delegation":
             return await self.execute(name, arguments)
         try:
             params = json.loads(arguments)
@@ -471,9 +579,11 @@ class AgentTools:
                 raise ValueError
         except (ValueError, TypeError, RecursionError):
             return "error", "Tool arguments must be a JSON object."
-        from .delegation import spawn_subagent
-
-        return await spawn_subagent(self.runtime, turn, step, call, params, workspace=self.workspace)
+        try:
+            result = await turn.team.execute(turn.agent, name, params, turn, step, call)
+            return "completed", result
+        except ValueError as exc:
+            return "error", str(exc)
 
     async def execute(self, name: str, arguments: str) -> tuple[str, str]:
         if self.risk(name) == "blocked":

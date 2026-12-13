@@ -56,6 +56,10 @@ _ENV_DISCLOSURE = re.compile(
 _CREDENTIAL_REASON = "This action may disclose credentials or sensitive environment data."
 
 
+def is_credential_path(path: str) -> bool:
+    return bool(_CREDENTIAL_PATH.search(path))
+
+
 def _destructive_removal(command: str) -> bool:
     for match in _REMOVE.finditer(command):
         try:
@@ -141,7 +145,7 @@ class Policy:
                     reason = None
         elif name == "read_file":
             path = _object(arguments).get("path")
-            if isinstance(path, str) and _CREDENTIAL_PATH.search(path):
+            if isinstance(path, str) and is_credential_path(path):
                 reason = _CREDENTIAL_REASON
         elif name == "write_file":
             path = _object(arguments).get("path")

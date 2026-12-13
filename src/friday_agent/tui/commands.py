@@ -21,6 +21,9 @@ class CommandDef:
     description: str
 
 
+AGENT_COMMANDS = ("/agents", "/agent", "/stop")
+
+
 COMMANDS = (
     CommandDef("help", "", "Show commands and keyboard shortcuts"),
     CommandDef("new", "", "Start a session in this workspace"),
@@ -29,6 +32,9 @@ COMMANDS = (
     CommandDef("resume", "TITLE|ID", "Find a conversation by title or ID"),
     CommandDef("switch", "TITLE|ID", "Alias for /resume"),
     CommandDef("continue", "", "Continue the interrupted task in this session"),
+    CommandDef("agents", "", "Show the agent tree and current work"),
+    CommandDef("agent", "NAME", "Inspect a child transcript · Esc to return"),
+    CommandDef("stop", "NAME", "Interrupt a running child"),
     CommandDef("theme", "[light|dark|auto|toggle]", "Show or change the terminal palette"),
     CommandDef("mode", "[MODE]", "Show or change tool permissions"),
     CommandDef("compact", "", "Compact session context"),
@@ -50,6 +56,8 @@ class SlashCompleter(Completer):
         self.controller = controller
 
     def arguments(self, cmd):
+        if cmd in ("/agent", "/stop"):
+            return [a["name"] for a in self.controller.agents if a["agent_id"] != self.controller.state.sid]
         if cmd == "/mode":
             return MODES
         if cmd == "/theme":
@@ -65,6 +73,9 @@ class SlashCompleter(Completer):
         cmd, space, arg = line.partition(" ")
         prefix = arg if space else cmd[1:]
         choices = self.arguments(cmd) if space else DEFINITIONS
+        busy = self.controller.operation == "Turn" and self.controller.task
+        if not space and (busy or self.controller.inspecting):
+            choices = AGENT_COMMANDS
         if space and cmd in ("/resume", "/switch"):
             width = self.controller.application.output.get_size().columns
             for sid in matches(choices, arg):
@@ -157,6 +168,23 @@ async def execute(ui, line):
             await ui.turn(None)
         except ResumeUnavailable:
             ui.notice(NO_INTERRUPTED_TASK)
+    elif "/" + cmd in AGENT_COMMANDS:
+        sid = ui.state.sid
+        if ui.child:
+            raise ValueError("Open the parent session to manage agents.")
+        ui.set_agents(rt.agents.list(sid))
+        if cmd == "agents":
+            rows = [(a["name"], a["parent"] or "—", a["status"], f"{a['elapsed']:.0f}s", a["activity"])
+                    for a in ui.agents]
+            ui.add(table("Agents · snapshot", ("Name", "Parent", "State", "Time", "Activity"), rows))
+        else:
+            child = next((a for a in ui.agents if a["name"] == arg and a["agent_id"] != sid), None)
+            if not child:
+                raise ValueError("Choose a child by name. See /agents.")
+            if cmd == "agent":
+                await ui.inspect_agent(arg, child["agent_id"])
+            else:
+                ui.notice(await rt.agents.interrupt(sid, arg))
     elif cmd == "theme":
         if arg:
             ui.change_theme(arg)

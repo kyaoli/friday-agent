@@ -138,7 +138,7 @@ def stats(events: Sequence[SessionEvent]) -> dict[str, int | float]:
             totals["steps"] += 1
         elif kind in {"assistant/message", "assistant/attempt"}:
             timing, usage = data.get("timing") or {}, data.get("usage") or {}
-            totals["failed_attempts"] += kind == "assistant/attempt"
+            totals["failed_attempts"] += kind == "assistant/attempt" and data.get("status") != "deferred"
             totals["ttft_samples"] += timing.get("ttft_ms") is not None
             totals["usage_samples"] += bool(usage)
             for field in ("llm_ms", "ttft_ms", "decode_ms"):

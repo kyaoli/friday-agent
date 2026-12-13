@@ -6,7 +6,6 @@ from datetime import UTC, date, datetime
 import pytest
 
 from friday_agent.context import standing_rules, static_prefix
-from friday_agent.delegation import child_session_id
 from friday_agent.engine import Engine
 from friday_agent.projections import can_resume, derive_messages
 from friday_agent.provider import StreamFailure
@@ -165,33 +164,6 @@ async def test_repeated_tool_hint_uses_arguments_and_stays_out_of_history(sessio
     assert all(hint not in str(request) for request in model.requests[:3])
     assert hint in str(model.requests[3]) and hint not in str(derive_messages(events))
     assert replay(events)["recorded_requests_checked"] == 4
-
-
-async def test_child_batch_overlaps_and_commits_in_declaration_order(session):
-    store, sid = session
-    first_started, second_finished = asyncio.Event(), asyncio.Event()
-
-    class Children(FakeTools):
-        def declaration_metadata(self, name, *, sid, turn, step, call_id):
-            return {"child_session_id": child_session_id(sid, turn, step, call_id)}
-
-        async def execute_call(self, name, args, *, call, turn, step):
-            if call["call_id"] == "a":
-                first_started.set()
-                await second_finished.wait()
-            else:
-                await first_started.wait()
-                second_finished.set()
-            return "completed", call["call_id"]
-
-    model = ScriptedProvider(calls(("a", "spawn_subagent", "{}"), ("b", "spawn_subagent", "{}")), reply("done"))
-    with store.exclusive(sid):
-        assert await Engine(store, model, Children(), tool_timeout=1).run(sid, "delegate") == "completed"
-    events = store.events(sid)
-    a, b = payloads(events, "tool/result")
-    assert [a["content"], b["content"]] == ["a", "b"]
-    assert a["started_at"] <= b["ended_at"] <= a["ended_at"]
-    assert replay(events)["tool_results_replayed"] == 2
 
 
 @pytest.mark.parametrize("limit", ["model", "tool", "turn"])
