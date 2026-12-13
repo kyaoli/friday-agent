@@ -1,0 +1,22 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.friday/
+*.sqlite*
+*.db
+node_modules/
+dist/
+*.tsbuildinfo
+cron-signing.key
+
+# Private project notes
+/AGENTS.md
+/docs/
+/archive/
+/eval/*.md

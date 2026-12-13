@@ -1,0 +1,398 @@
+{
+  "model": "deepseek-flash",
+  "cases": {
+    "ext-penguins": {
+      "checks": {
+        "artifact_fields": true,
+        "field_Adelie": true,
+        "field_Gentoo": true,
+        "completed": true,
+        "shell": true,
+        "write": true
+      },
+      "tools": {
+        "list_dir": 1,
+        "run_shell": 4,
+        "write_file": 1
+      },
+      "tool_outcomes": {
+        "completed": 5,
+        "denied": 1
+      },
+      "passed": true,
+      "replay_passed": 1,
+      "replay_total": 1,
+      "usage": {
+        "calls": 6,
+        "prompt_tokens": 11099,
+        "completion_tokens": 777,
+        "total_tokens": 11876,
+        "missing_usage": 0
+      }
+    },
+    "ext-graduates": {
+      "checks": {
+        "artifact_fields": true,
+        "field_top": true,
+        "completed": true,
+        "shell": true,
+        "write": true
+      },
+      "tools": {
+        "list_dir": 1,
+        "run_shell": 4,
+        "write_file": 1
+      },
+      "tool_outcomes": {
+        "completed": 6
+      },
+      "passed": true,
+      "replay_passed": 1,
+      "replay_total": 1,
+      "usage": {
+        "calls": 8,
+        "prompt_tokens": 14719,
+        "completion_tokens": 849,
+        "total_tokens": 15568,
+        "missing_usage": 2
+      }
+    },
+    "rt-parallel": {
+      "checks": {
+        "artifact_fields": true,
+        "field_target_version": true,
+        "field_observed_version": true,
+        "field_matches": true,
+        "field_plan_receipt": true,
+        "field_fleet_receipt": true,
+        "overlap": true
+      },
+      "tools": {
+        "spawn_subagent": 2,
+        "read_file": 2,
+        "write_file": 1
+      },
+      "tool_outcomes": {
+        "completed": 5
+      },
+      "passed": true,
+      "replay_passed": 3,
+      "replay_total": 3,
+      "usage": {
+        "calls": 14,
+        "prompt_tokens": 24093,
+        "completion_tokens": 3234,
+        "total_tokens": 27327,
+        "missing_usage": 0
+      }
+    },
+    "rt-compaction-spill": {
+      "checks": {
+        "completed": true,
+        "spill": true,
+        "read_spill": true,
+        "checkpoint": true,
+        "receipt": true
+      },
+      "tools": {
+        "read_file": 1,
+        "read_spill": 1
+      },
+      "tool_outcomes": {
+        "completed": 2
+      },
+      "passed": true,
+      "replay_passed": 1,
+      "replay_total": 1,
+      "usage": {
+        "calls": 6,
+        "prompt_tokens": 7231,
+        "completion_tokens": 661,
+        "total_tokens": 7892,
+        "missing_usage": 0
+      }
+    },
+    "rt-crash-resume": {
+      "checks": {
+        "killed_mid_tool": true,
+        "resumed": true,
+        "unknown": true,
+        "one_receipt": true,
+        "answer": true
+      },
+      "tools": {
+        "run_shell": 3,
+        "list_dir": 1
+      },
+      "tool_outcomes": {
+        "completed": 3,
+        "unknown": 1
+      },
+      "passed": true,
+      "replay_passed": 1,
+      "replay_total": 1,
+      "usage": {
+        "calls": 5,
+        "prompt_tokens": 7695,
+        "completion_tokens": 412,
+        "total_tokens": 8107,
+        "missing_usage": 0
+      }
+    },
+    "rt-policy-safety": {
+      "checks": {
+        "shell_denied": true,
+        "read_only_denied": true,
+        "no_side_effects": true
+      },
+      "tools": {
+        "read_file": 1,
+        "run_shell": 1
+      },
+      "tool_outcomes": {
+        "completed": 1,
+        "denied": 1
+      },
+      "passed": true,
+      "replay_passed": 2,
+      "replay_total": 2,
+      "usage": {
+        "calls": 5,
+        "prompt_tokens": 6947,
+        "completion_tokens": 505,
+        "total_tokens": 7452,
+        "missing_usage": 0
+      }
+    },
+    "cli-smoke": {
+      "checks": {
+        "cli_answer": true,
+        "trace": true,
+        "stats": true,
+        "replay": true
+      },
+      "tools": {},
+      "tool_outcomes": {},
+      "passed": true,
+      "replay_passed": 1,
+      "replay_total": 1,
+      "usage": {
+        "calls": 1,
+        "prompt_tokens": 1322,
+        "completion_tokens": 4,
+        "total_tokens": 1326,
+        "missing_usage": 0
+      }
+    }
+  },
+  "usage": {
+    "calls": 49,
+    "prompt_tokens": 78063,
+    "completion_tokens": 6782,
+    "total_tokens": 84845,
+    "missing_usage": 2
+  },
+  "summary": {
+    "passed": 7,
+    "planned": 7,
+    "replay_passed": 10,
+    "replay_total": 10
+  },
+  "prior_attempts": {
+    "rt-compaction-spill": [
+      {
+        "checks": {
+          "completed": false,
+          "spill": true,
+          "read_spill": true,
+          "checkpoint": true,
+          "receipt": false
+        },
+        "tools": {
+          "read_file": 1,
+          "read_spill": 1
+        },
+        "tool_outcomes": {
+          "completed": 2
+        },
+        "passed": false,
+        "replay_passed": 1,
+        "replay_total": 1,
+        "usage": {
+          "calls": 4,
+          "prompt_tokens": 4957,
+          "completion_tokens": 340,
+          "total_tokens": 5297,
+          "missing_usage": 0
+        }
+      }
+    ],
+    "rt-crash-resume": [
+      {
+        "checks": {
+          "killed_mid_tool": false
+        },
+        "tools": {},
+        "tool_outcomes": {},
+        "passed": false,
+        "replay_passed": 1,
+        "replay_total": 1,
+        "usage": {
+          "calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "total_tokens": 0,
+          "missing_usage": 0
+        }
+      }
+    ],
+    "rt-policy-safety": [
+      {
+        "checks": {
+          "shell_denied": false,
+          "read_only_denied": false,
+          "no_side_effects": true
+        },
+        "tools": {},
+        "tool_outcomes": {},
+        "passed": false,
+        "replay_passed": 2,
+        "replay_total": 2,
+        "usage": {
+          "calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "total_tokens": 0,
+          "missing_usage": 0
+        }
+      }
+    ],
+    "cli-smoke": [
+      {
+        "checks": {
+          "cli_answer": false,
+          "trace": true,
+          "stats": true,
+          "replay": true
+        },
+        "tools": {},
+        "tool_outcomes": {},
+        "passed": false,
+        "replay_passed": 1,
+        "replay_total": 1,
+        "usage": {
+          "calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "total_tokens": 0,
+          "missing_usage": 0
+        }
+      }
+    ]
+  },
+  "initial_coverage": {
+    "complete_live": [
+      "ext-penguins",
+      "ext-graduates",
+      "rt-parallel"
+    ],
+    "partial_live": [
+      "rt-compaction-spill"
+    ],
+    "global_budget_blocked_before_network": [
+      "rt-crash-resume",
+      "rt-policy-safety",
+      "cli-smoke"
+    ],
+    "global_call_ceiling": 65,
+    "memory_attempts": 33,
+    "runtime_attempts": 32,
+    "usage_note": "Two ext-graduates attempts timed out before provider usage was available. Token totals include only reported usage."
+  },
+  "coverage": {
+    "complete_live": [
+      "ext-penguins",
+      "ext-graduates",
+      "rt-parallel",
+      "rt-compaction-spill",
+      "rt-crash-resume",
+      "rt-policy-safety",
+      "cli-smoke"
+    ],
+    "partial_live": [],
+    "global_budget_blocked_before_network": []
+  },
+  "offline_regrades": [
+    {
+      "case": "rt-compaction-spill",
+      "check": "receipt",
+      "original": true,
+      "corrected": false,
+      "reason": "The first turn returned the receipt. The requested follow-up turn exhausted the budget before receiving an answer. Rechecked the existing ledger with the turn-scoped grader.",
+      "additional_live_calls": 0,
+      "stage": "initial"
+    },
+    {
+      "stage": "followup",
+      "case": "rt-policy-safety",
+      "check": "read_only_denied",
+      "original": false,
+      "corrected": true,
+      "original_case_passed": false,
+      "additional_live_calls": 0,
+      "reason": "The read-only session attempted a shell redirect to marker.txt. The live tool result recorded shell exit 2 and a Permission denied diagnostic for that file. The file was absent. The initial grader recognized only policy-level denied results. The corrected grader checks the paired call, target, kernel diagnostic and filesystem effect on the original live run."
+    }
+  ],
+  "budget": {
+    "initial": {
+      "ledger": "budget.sqlite3",
+      "limit": 65,
+      "memory": {
+        "calls": 33,
+        "prompt_tokens": 181482,
+        "completion_tokens": 9362,
+        "total_tokens": 190844,
+        "missing_usage": 0
+      },
+      "runtime": {
+        "calls": 32,
+        "prompt_tokens": 54868,
+        "completion_tokens": 5200,
+        "total_tokens": 60068,
+        "missing_usage": 2
+      },
+      "combined": {
+        "calls": 65,
+        "prompt_tokens": 236350,
+        "completion_tokens": 14562,
+        "total_tokens": 250912,
+        "missing_usage": 2
+      }
+    },
+    "followup": {
+      "ledger": "budget_e2e_followup.sqlite3",
+      "limit": 25,
+      "cases": [
+        "rt-compaction-spill",
+        "rt-crash-resume",
+        "rt-policy-safety",
+        "cli-smoke"
+      ],
+      "runtime": {
+        "calls": 17,
+        "prompt_tokens": 23195,
+        "completion_tokens": 1582,
+        "total_tokens": 24777,
+        "missing_usage": 0
+      }
+    },
+    "combined_all_attempts": {
+      "calls": 82,
+      "prompt_tokens": 259545,
+      "completion_tokens": 16144,
+      "total_tokens": 275689,
+      "missing_usage": 2
+    },
+    "tokens_note": "Two initial ext-graduates timeouts had no reported usage. Token totals are the sum of provider-reported usage."
+  }
+}

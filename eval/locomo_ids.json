@@ -1,0 +1,167 @@
+{
+  "commit": "3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376",
+  "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+  "sample_id": "conv-26",
+  "questions": [
+    {
+      "index": 3,
+      "category": 1
+    },
+    {
+      "index": 9,
+      "category": 2
+    },
+    {
+      "index": 13,
+      "category": 1
+    },
+    {
+      "index": 15,
+      "category": 1
+    },
+    {
+      "index": 16,
+      "category": 2
+    },
+    {
+      "index": 34,
+      "category": 1
+    },
+    {
+      "index": 35,
+      "category": 2
+    },
+    {
+      "index": 36,
+      "category": 2
+    },
+    {
+      "index": 39,
+      "category": 1
+    },
+    {
+      "index": 43,
+      "category": 1
+    },
+    {
+      "index": 44,
+      "category": 2
+    },
+    {
+      "index": 51,
+      "category": 1
+    },
+    {
+      "index": 52,
+      "category": 1
+    },
+    {
+      "index": 53,
+      "category": 2
+    },
+    {
+      "index": 55,
+      "category": 1
+    },
+    {
+      "index": 57,
+      "category": 2
+    },
+    {
+      "index": 66,
+      "category": 1
+    },
+    {
+      "index": 68,
+      "category": 2
+    },
+    {
+      "index": 73,
+      "category": 2
+    },
+    {
+      "index": 79,
+      "category": 2
+    },
+    {
+      "index": 83,
+      "category": 4
+    },
+    {
+      "index": 86,
+      "category": 4
+    },
+    {
+      "index": 103,
+      "category": 4
+    },
+    {
+      "index": 111,
+      "category": 4
+    },
+    {
+      "index": 115,
+      "category": 4
+    },
+    {
+      "index": 123,
+      "category": 4
+    },
+    {
+      "index": 126,
+      "category": 4
+    },
+    {
+      "index": 134,
+      "category": 4
+    },
+    {
+      "index": 139,
+      "category": 4
+    },
+    {
+      "index": 146,
+      "category": 4
+    },
+    {
+      "index": 155,
+      "category": 5
+    },
+    {
+      "index": 156,
+      "category": 5
+    },
+    {
+      "index": 161,
+      "category": 5
+    },
+    {
+      "index": 163,
+      "category": 5
+    },
+    {
+      "index": 164,
+      "category": 5
+    },
+    {
+      "index": 171,
+      "category": 5
+    },
+    {
+      "index": 173,
+      "category": 5
+    },
+    {
+      "index": 179,
+      "category": 5
+    },
+    {
+      "index": 194,
+      "category": 5
+    },
+    {
+      "index": 196,
+      "category": 5
+    }
+  ]
+}

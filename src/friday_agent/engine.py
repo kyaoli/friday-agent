@@ -1,0 +1,461 @@
+"""Single-turn execution. The caller holds the session lease until run returns."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from contextlib import aclosing, nullcontext
+from copy import deepcopy
+from datetime import UTC, datetime
+from dataclasses import dataclass
+import json
+from math import isfinite
+from time import monotonic
+from typing import Protocol
+
+from .context import (
+    CONTEXT_VERSION, DEFAULT_COMPACT_TOKENS, DEFAULT_SPILL_CHARS, MAX_TURN_CONTEXT_CHARS,
+    CoreProfile, Rescue, Structured, derive_messages, micro_record, semantic_record,
+    standing_rules, static_prefix, with_turn_context,
+)
+from .delegation import DEFAULT_SUBAGENT_CONCURRENCY, child_batch_end, gather_children
+from .memory import MEMORY_QA_RESCUE
+from .projections import can_resume
+from .provider import Attempt, Provider, StreamFailure, classify_error
+from .spill import SpillStore
+from .store import Record, Store
+
+Emit = Callable[[dict], Awaitable[None]]
+TurnContext = Callable[[list[dict], list[dict]], Awaitable[str]]
+
+_FINAL_ANSWER_INSTRUCTION = (
+    "Host instruction for this step: the tool budget is exhausted. "
+    "Do not output any tool calls or tool-call markers, even as text. "
+    "Answer the user directly in plain natural language using the evidence already available."
+)
+_PRE_REFUSAL_CHECK = (
+    "Host verification: before concluding UNKNOWN, call session_search at least once for the original question. "
+    "Use two to four focused entity or topic keywords. "
+    "After reviewing the results, answer the original question or reply exactly UNKNOWN if it remains unsupported."
+)
+_REPEAT_HINT = (
+    "Host notice: the same tool call was declared three times in a row. "
+    "Use the results already available, change your approach, or explain what blocks progress."
+)
+_QA_ERRORS = {
+    "qa_budget": "The tool batch exceeded the remaining history-read allowance. Answer from available evidence.",
+    "qa_tool": "Only session_search and read_session are allowed for this task.",
+    "qa_search": "Use session_search first to verify the history.",
+}
+_QA_TOOLS = {"session_search", "read_session"}
+_LOCAL_RISKS = {"read_file": "read_only", "list_dir": "read_only", "write_file": "workspace_write"}
+
+
+class Tools(Protocol):
+    schemas: list
+
+    async def execute(self, name: str, arguments: str) -> tuple[str, str]: ...
+
+
+class Policy(Protocol):
+    async def authorize(self, name: str, arguments: str, risk: str) -> tuple[bool, str]: ...
+
+
+@dataclass
+class _Turn:
+    store: Store
+    sid: str
+    events: list[dict]
+    emit: Emit | None
+    number: int
+    deadline: asyncio.Timeout
+    qa_budget: int | None
+
+    async def notify(self, item: dict) -> None:
+        if self.emit is not None:
+            try:
+                await self.emit(item)
+            except Exception:
+                # A detached observer cannot affect a committed turn.
+                pass
+
+    async def append(self, records: list[Record]) -> None:
+        committed = self.store.append_many(self.sid, [
+            (kind, {"turn": self.number, **data}) for kind, data in records
+        ])
+        await self.publish(committed)
+
+    async def publish(self, events) -> None:
+        self.events.extend(events)
+        if self.emit is not None:
+            for event in events:
+                await self.notify({"type": "event", "event": deepcopy(event)})
+
+    def logical_events(self):
+        for index in range(len(self.events) - 1, -1, -1):
+            event = self.events[index]
+            if event["type"] == "turn/start" and "resumed_from" not in event["data"]:
+                return self.events[index:]
+        return ()
+
+
+def _is_qa_rescue(event):
+    return event["type"] == "user/message" and event["data"].get("reason") == MEMORY_QA_RESCUE
+
+
+def _repeats_tool(events):
+    calls = [event["data"] for event in events if event["type"] == "tool/call"][-3:]
+    if len(calls) < 3:
+        return False
+
+    def identity(call):
+        arguments = call["arguments"]
+        try:
+            arguments = json.dumps(json.loads(arguments), sort_keys=True, ensure_ascii=False)
+        except (ValueError, RecursionError):
+            pass
+        return call["name"], arguments
+
+    return len({identity(call) for call in calls}) == 1
+
+
+class Engine:
+    def __init__(
+        self, store: Store, provider: Provider, tools: Tools, *,
+        policy: Policy | None = None, system_prompt: str | None = None, before_compact: Rescue | None = None,
+        max_steps: int = 12, max_attempts: int = 3, retry_delay: float = 0.25,
+        model_timeout: float = 120, tool_timeout: float = 120, turn_timeout: float = 600,
+        turn_context: TurnContext | None = None, memory_qa: int | None = None,
+        compact_tokens: int = DEFAULT_COMPACT_TOKENS, spill_chars: int = DEFAULT_SPILL_CHARS,
+        structured: Structured | None = None, initial_profile: CoreProfile | None = None,
+        subagent_slots: asyncio.Semaphore | None = None,
+    ):
+        if max_steps < 1 or max_attempts < 1 or retry_delay < 0:
+            raise ValueError("Step and attempt limits must be positive; retry delay must be nonnegative.")
+        if compact_tokens < 1 or spill_chars < 1:
+            raise ValueError("Compaction and spill thresholds must be positive.")
+        if any(not isfinite(value) or value <= 0 for value in (model_timeout, tool_timeout, turn_timeout)):
+            raise ValueError("Deadlines must be finite and positive.")
+        if memory_qa is not None and (type(memory_qa) is not int or not 1 <= memory_qa <= 5):
+            raise ValueError("Memory QA allows 1 to 5 history reads.")
+        self.store = store
+        self.provider = provider
+        self.tools = tools
+        self.policy = policy
+        self.system_prompt = system_prompt
+        self.before_compact = before_compact
+        self.turn_context = turn_context
+        self.memory_qa = memory_qa
+        self.compact_tokens = compact_tokens
+        self.structured = structured
+        self.initial_profile = initial_profile
+        self.spill_chars = spill_chars
+        self.subagent_slots = subagent_slots or asyncio.Semaphore(DEFAULT_SUBAGENT_CONCURRENCY)
+        self.max_steps = max_steps
+        self.max_attempts = max_attempts
+        self.retry_delay = retry_delay
+        self.model_timeout = model_timeout
+        self.tool_timeout = tool_timeout
+        self.turn_timeout = turn_timeout
+
+    def _system_message(self):
+        profile = self.initial_profile() if self.initial_profile else None
+        base = self.system_prompt
+        if base is None:
+            workspace = getattr(self.tools, "workspace", self.tools)
+            base = standing_rules(self.store.path.parent, getattr(workspace, "root", None)) or None
+        system = {"content": static_prefix(profile, base), "slot": "SYSTEM_STATIC"}
+        if profile and profile["observation_sources"]:
+            system["observation_sources"] = profile["observation_sources"]
+        return system
+
+    async def run(self, sid: str, prompt: str | None, emit: Emit | None = None) -> str:
+        """Run new input or resume an unfinished exchange without retransmitting old calls."""
+        events = self.store.events(sid)
+        previous = next((e["data"] for e in reversed(events) if e["type"] == "turn/start"), {})
+        if events and previous and not any(e["type"] == "turn/end" and e["data"]["turn"] == previous["turn"]
+                                           for e in events):
+            raise ValueError("Repair the unfinished turn under the session lease before running.")
+        qa_budget = self.memory_qa
+        origin = {"ledger_version": 2}
+        opening: list[Record] = []
+        if prompt is None:
+            if not can_resume(events):
+                raise ValueError("Session has no unfinished task to resume.")
+            origin["resumed_from"] = previous["turn"]
+            root = next(e["data"] for e in reversed(events)
+                        if e["type"] == "turn/start" and "resumed_from" not in e["data"])
+            qa_budget = root.get("qa_tool_budget", qa_budget)
+        else:
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise ValueError("Prompt is empty.")
+            if qa_budget is not None:
+                origin.update(memory_qa=1, qa_tool_budget=qa_budget)
+                for field in ("question_date", "history_cutoff"):
+                    value = getattr(self.tools, field, None)
+                    if value is not None:
+                        origin[field] = value.isoformat() if hasattr(value, "isoformat") else value
+            if not any(e["type"] == "system/message" for e in events):
+                opening.append(("system/message", self._system_message()))
+            opening.append(("user/message", {"content": prompt}))
+
+        deadline = asyncio.timeout(self.turn_timeout)
+        turn = _Turn(self.store, sid, events, emit, previous.get("turn", 0) + 1, deadline, qa_budget)
+        try:
+            async with deadline:
+                await turn.append([("turn/start", origin), *opening])
+                connected = getattr(self.tools, "connected", None)
+                async with connected() if connected else nullcontext([]) as discoveries:
+                    if discoveries:
+                        await turn.append([("mcp/discovery", item) for item in discoveries])
+                    step = 1
+                    while step <= self._step_limit(turn):
+                        status = await self._step(turn, step)
+                        if status is not None:
+                            return status
+                        step += 1
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+            await turn.publish(self.store.repair(sid, status="timeout"))
+            return turn.events[-1]["data"]["status"]
+        except asyncio.CancelledError:
+            self.store.repair(sid, status="cancelled")
+            raise
+        raise AssertionError("The final step must return a terminal status.")
+
+    async def _step(self, turn: _Turn, step: int) -> str | None:
+        previous = next((e["data"] for e in reversed(turn.events) if e["type"] == "step/end"), {})
+        reactive = previous.get("turn") == turn.number and previous["status"] == "context_overflow"
+        if not reactive:
+            await self._compact(turn, "threshold")
+
+        messages = derive_messages(turn.events)
+        context = await self.turn_context(turn.events, deepcopy(messages)) if self.turn_context and not reactive else ""
+        budget, search_attempted, force_search = self._qa_state(turn)
+        answer_only = budget is not None and (budget <= 0 or step >= self._step_limit(turn))
+        hint = _FINAL_ANSWER_INSTRUCTION if answer_only else _REPEAT_HINT if _repeats_tool(turn.logical_events()) else ""
+        suffix = ("\n\n" if context else "") + hint if hint else ""
+        slot = context[:MAX_TURN_CONTEXT_CHARS - len(suffix)] + suffix
+
+        request = {"model": self.provider.model, "messages": with_turn_context(messages, slot),
+                   "stream": True, "stream_options": {"include_usage": True}}
+        schemas = self.tools.schemas
+        if budget is not None:
+            schemas = [schema for schema in schemas if schema["function"]["name"] in _QA_TOOLS]
+        if not answer_only and schemas:
+            request["tools"] = deepcopy(schemas)
+            if force_search:
+                request["tool_choice"] = {"type": "function", "function": {"name": "session_search"}}
+        await turn.append([("step/start", {
+            "step": step, "context_version": CONTEXT_VERSION, "turn_context": slot, "request": request,
+        })])
+        for number in range(1, self.max_attempts + 1):
+            attempt = Attempt()
+            try:
+                async with asyncio.timeout(self.model_timeout), aclosing(self.provider.stream(deepcopy(request))) as chunks:
+                    async for chunk in chunks:
+                        delta = attempt.accept(chunk)
+                        if delta:
+                            await turn.notify({"type": "delta", "text": delta})
+                message = attempt.finish()
+                calls = message.get("tool_calls") or []
+                rejection = None
+                if answer_only and calls:
+                    raise StreamFailure("invalid_tool_call", "Provider called a tool in an answer-only step.")
+                if budget is not None and calls:
+                    names = {call["function"]["name"] for call in calls}
+                    if len(calls) > budget:
+                        rejection = "qa_budget"
+                    elif names - _QA_TOOLS:
+                        rejection = "qa_tool"
+                    elif ((force_search and names != {"session_search"})
+                          or (not search_attempted and len(calls) == budget and "session_search" not in names)):
+                        rejection = "qa_search"
+                if (budget is not None and not search_attempted and not calls and message["content"].strip() == "UNKNOWN"
+                        and (answer_only or any(_is_qa_rescue(e) for e in turn.logical_events()))):
+                    raise StreamFailure("invalid_tool_call", "Provider omitted the required history search.")
+            except asyncio.CancelledError:
+                status = "timeout" if turn.deadline.expired() else "cancelled"
+                error = {"kind": status, "message": f"Model call {status}.", "retryable": False}
+                await self._record_failure(turn, step, attempt, number, error, status)
+                raise
+            except Exception as exc:
+                error = classify_error(exc)
+                if budget is not None and error["kind"] == "invalid_tool_call":
+                    error["retryable"] = True
+                overflow = error["kind"] == "context_length_exceeded" and not self._overflow_retry(turn)
+                retry = not overflow and error["retryable"] and number < self.max_attempts
+                status = "retrying" if retry else "context_overflow" if overflow else "failed"
+                await self._record_failure(turn, step, attempt, number, error, status)
+                if retry:
+                    await asyncio.sleep(min(4.0, self.retry_delay * 2 ** (number - 1)))
+                    continue
+                if not overflow:
+                    return "failed"
+                # The refused request has been settled. Retry only after reducing context.
+                if await self._compact(turn, "reactive") or context:
+                    return None
+                await turn.append([("turn/end", {"status": "failed", "reason": "no_smaller_context"})])
+                return "failed"
+
+            return await self._settle(turn, step, message, attempt.details(number), rejection=rejection)
+        raise AssertionError("The final attempt must settle the step.")
+
+    @staticmethod
+    async def _record_failure(turn, step, attempt, number, error, status):
+        detail = {**attempt.details(number), "step": step, "status": status, "partial": attempt.message(), "error": error}
+        if status == "context_overflow":
+            detail["status"] = "failed"
+        records = [("assistant/attempt", detail)]
+        if status != "retrying":
+            records.append(("step/end", {"step": step, "status": status}))
+        if status not in {"retrying", "context_overflow"}:
+            records.append(("turn/end", {"status": status}))
+        await turn.append(records)
+
+    async def _compact(self, turn, trigger):
+        micro = micro_record(turn.events, threshold=1 if trigger == "reactive" else self.compact_tokens)
+        if micro:
+            await turn.append([micro])
+        record = await semantic_record(
+            turn.events, trigger=trigger, threshold=self.compact_tokens, structured=self.structured,
+            before_compact=self.before_compact,
+        )
+        if record:
+            await turn.append([record])
+        return bool(micro or record)
+
+    @staticmethod
+    def _qa_state(turn):
+        if turn.qa_budget is None:
+            return None, False, False
+        events = turn.logical_events()
+        names = [e["data"]["name"] for e in events
+                 if e["type"] == "tool/call" and not e["data"].get("qa_rejection")]
+        budget = turn.qa_budget - len(names)
+        searched = "session_search" in names
+        force_search = not searched and (budget == 1 or any(_is_qa_rescue(e) for e in events))
+        return budget, searched, force_search
+
+    @staticmethod
+    def _overflow_retry(turn):
+        return any(e["type"] == "step/end" and e["data"]["turn"] == turn.number
+                   and e["data"]["status"] == "context_overflow" for e in turn.events)
+
+    def _step_limit(self, turn):
+        rescued = turn.qa_budget is not None and any(_is_qa_rescue(e) and e["data"]["turn"] == turn.number
+                                                      for e in turn.logical_events())
+        limit = self.max_steps if turn.qa_budget is None else turn.qa_budget + 1
+        return limit + int(self._overflow_retry(turn)) + int(rescued)
+
+    async def _settle(self, turn, step, message, details, *, rejection=None):
+        records = [("assistant/message", {"step": step, "message": message, **details})]
+        calls = message.get("tool_calls", [])
+        if not calls:
+            if turn.qa_budget is not None and message["content"].strip() == "UNKNOWN" and step < self._step_limit(turn):
+                _, searched, _ = self._qa_state(turn)
+                if not searched and not any(_is_qa_rescue(e) for e in turn.logical_events()):
+                    records.extend([
+                        ("step/end", {"step": step, "status": "completed", "reason": MEMORY_QA_RESCUE}),
+                        ("user/message", {"content": _PRE_REFUSAL_CHECK, "source": "host", "reason": MEMORY_QA_RESCUE}),
+                    ])
+                    await turn.append(records)
+                    return None
+            records.extend([
+                ("step/end", {"step": step, "status": "completed"}),
+                ("turn/end", {"status": "completed"}),
+            ])
+            await turn.append(records)
+            return "completed"
+
+        declarations = []
+        metadata = getattr(self.tools, "declaration_metadata", None)
+        classify_risk = getattr(self.tools, "risk", None)
+        for call in calls:
+            name = call["function"]["name"]
+            risk = classify_risk(name) if classify_risk else _LOCAL_RISKS.get(name, "approval")
+            data = {"step": step, "call_id": call["id"], **call["function"], "risk": risk}
+            if rejection:
+                data.update(risk="blocked", qa_rejection=rejection)
+            elif metadata and name == "spawn_subagent":
+                extra = metadata(name, sid=turn.sid, turn=turn.number, step=step, call_id=call["id"])
+                if extra.get("child_session_id"):
+                    data["child_session_id"] = extra["child_session_id"]
+            declarations.append(data)
+            records.append(("tool/call", data))
+        await turn.append(records)
+        return await self._dispatch(turn, step, declarations)
+
+    async def _authorize(self, call):
+        risk = call["risk"]
+        if rejection := call.get("qa_rejection"):
+            return False, _QA_ERRORS[rejection]
+        if self.policy is not None:
+            try:
+                allowed, reason = await self.policy.authorize(call["name"], call["arguments"], risk)
+            except TimeoutError:
+                raise
+            except Exception:
+                return False, "Tool authorization failed."
+            return allowed is True and risk != "blocked", reason
+        if risk == "blocked":
+            return False, "Tool is outside this session's permissions."
+        return risk in {"read_only", "workspace_write", "delegation"}, "Tool requires host authorization."
+
+    async def _execute_one(self, turn, step, call, *, grouped=False):
+        name, arguments = call["name"], call["arguments"]
+        timing = {"started_at": None, "tool_ms": 0}
+        child = name == "spawn_subagent" and call.get("child_session_id")
+        try:
+            async with asyncio.timeout(self.tool_timeout), (self.subagent_slots if child else nullcontext()):
+                allowed, reason = await self._authorize(call)
+                if allowed is True:
+                    timing["started_at"] = datetime.now(UTC).isoformat()
+                    started = monotonic()
+                    execute_call = getattr(self.tools, "execute_call", None)
+                    try:
+                        if execute_call:
+                            status, content = await execute_call(name, arguments, call=call, turn=turn, step=step)
+                        else:
+                            status, content = await self.tools.execute(name, arguments)
+                        if not isinstance(status, str) or not isinstance(content, str):
+                            raise TypeError("Invalid tool result")
+                    finally:
+                        timing["tool_ms"] = round((monotonic() - started) * 1000, 3)
+                else:
+                    status, content = "denied", str(reason)[:512] or "Host policy denied this tool call."
+        except TimeoutError:
+            status, content = "timeout", ("Tool execution timed out. Its outcome is unknown."
+                                          if timing["started_at"] else "Tool timed out before dispatch.")
+        except Exception:
+            status, content = "error", "Tool execution failed unexpectedly. Check workspace state."
+        if timing["started_at"] and (child or grouped):
+            timing["ended_at"] = datetime.now(UTC).isoformat()
+
+        spill = {}
+        if (timing["started_at"] and name not in {"read_spill", "session_search"} and len(content) > self.spill_chars
+                and not (name == "read_session" and turn.qa_budget is not None)):
+            try:
+                content, metadata = SpillStore(self.store.path.parent, turn.sid).put(content, self.spill_chars)
+                spill = {"spill": metadata}
+            except (OSError, ValueError):
+                status, content = "error", "Tool returned large output but saving it failed. Check state before retrying."
+        return "tool/result", {"step": step, "call_id": call["call_id"], "content": content,
+                               "status": status, **timing, **spill}
+
+    async def _dispatch(self, turn, step, calls):
+        index = 0
+        while index < len(calls):
+            end = child_batch_end(calls, index)
+            if end - index > 1:
+                results = await gather_children(turn, step, calls[index:end], self._execute_one)
+            else:
+                results = [await self._execute_one(turn, step, calls[index])]
+            await turn.append(results)
+            index = end
+        closing = [("step/end", {"step": step, "status": "completed"})]
+        status = None
+        if step >= self._step_limit(turn):
+            status = "step_limit"
+            closing.append(("turn/end", {"status": status}))
+        await turn.append(closing)
+        return status

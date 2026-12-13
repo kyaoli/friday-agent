@@ -1,0 +1,519 @@
+{
+  "commit": "3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376",
+  "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+  "seed": "friday-locomo-holdout-v1",
+  "sample_ids": [
+    "conv-26",
+    "conv-30",
+    "conv-41",
+    "conv-42",
+    "conv-43",
+    "conv-44",
+    "conv-47",
+    "conv-48",
+    "conv-49",
+    "conv-50"
+  ],
+  "questions": [
+    {
+      "sample_id": "conv-26",
+      "index": 5,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 18,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 25,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 45,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 78,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 101,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 130,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 132,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 169,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-26",
+      "index": 170,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 2,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 4,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 5,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 8,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 9,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 11,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 30,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 79,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 91,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-30",
+      "index": 97,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 15,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 23,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 35,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 43,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 51,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 99,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 146,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 167,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 171,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-41",
+      "index": 176,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 16,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 50,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 53,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 54,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 56,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 93,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 131,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 145,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 211,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-42",
+      "index": 245,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 0,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 29,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 40,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 44,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 58,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 74,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 139,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 150,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 179,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-43",
+      "index": 183,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 6,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 12,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 29,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 47,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 49,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 80,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 92,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 125,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 131,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-44",
+      "index": 132,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 10,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 14,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 18,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 21,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 24,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 121,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 128,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 156,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 161,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-47",
+      "index": 165,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 7,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 8,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 13,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 46,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 85,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 104,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 135,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 150,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 191,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-48",
+      "index": 197,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 15,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 18,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 60,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 68,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 70,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 91,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 107,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 158,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 178,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-49",
+      "index": 192,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 23,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 35,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 36,
+      "category": 2
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 45,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 60,
+      "category": 1
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 132,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 133,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 139,
+      "category": 4
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 175,
+      "category": 5
+    },
+    {
+      "sample_id": "conv-50",
+      "index": 193,
+      "category": 5
+    }
+  ]
+}

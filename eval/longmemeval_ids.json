@@ -1,0 +1,2333 @@
+{
+  "url": "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/98d7416c24c778c2fee6e6f3006e7a073259d48f/longmemeval_s_cleaned.json",
+  "sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+  "seed": "friday-longmemeval-v1",
+  "questions": [
+    {
+      "question_id": "08e075c7",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/09/04 (Mon) 17:07",
+      "smoke": true,
+      "sessions": [
+        {
+          "index": 3,
+          "session_id": "sharegpt_ggNonjT_0",
+          "date": "2023/06/16 (Fri) 15:35",
+          "evidence": false
+        },
+        {
+          "index": 4,
+          "session_id": "answer_cdbe2250_1",
+          "date": "2023/06/18 (Sun) 00:59",
+          "evidence": true
+        },
+        {
+          "index": 5,
+          "session_id": "ultrachat_556776",
+          "date": "2023/06/18 (Sun) 08:14",
+          "evidence": false
+        },
+        {
+          "index": 11,
+          "session_id": "f7344cf4",
+          "date": "2023/06/30 (Fri) 22:55",
+          "evidence": false
+        },
+        {
+          "index": 16,
+          "session_id": "faad7d7a_2",
+          "date": "2023/07/12 (Wed) 15:26",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "a8ef396f_2",
+          "date": "2023/07/16 (Sun) 07:55",
+          "evidence": false
+        },
+        {
+          "index": 28,
+          "session_id": "77827bdf",
+          "date": "2023/08/12 (Sat) 18:01",
+          "evidence": false
+        },
+        {
+          "index": 35,
+          "session_id": "da6ddd58",
+          "date": "2023/08/22 (Tue) 16:46",
+          "evidence": false
+        },
+        {
+          "index": 38,
+          "session_id": "sharegpt_yV6H6k8_0",
+          "date": "2023/08/27 (Sun) 07:03",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "answer_cdbe2250_2",
+          "date": "2023/09/02 (Sat) 01:13",
+          "evidence": true
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "675f58e07e6c946cd4e8bdf15fecf0e8",
+            "354cbaa8ae4b9da68b8ce304c4afc4a1"
+          ],
+          [
+            "90b97853ba1db45d51707107fe355099",
+            "354cbaa8ae4b9da68b8ce304c4afc4a1"
+          ]
+        ],
+        "old": [
+          [
+            "86b75c4120758c77e7e1a6b7a784809c",
+            "354cbaa8ae4b9da68b8ce304c4afc4a1"
+          ],
+          [
+            "8765a628ebef5ea3fee1d81613963423",
+            "354cbaa8ae4b9da68b8ce304c4afc4a1"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "2133c1b5",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/10/15 (Sun) 08:39",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 6,
+          "session_id": "sharegpt_8CKJrt0_0",
+          "date": "2023/03/19 (Sun) 01:11",
+          "evidence": false
+        },
+        {
+          "index": 16,
+          "session_id": "add9b012_1",
+          "date": "2023/03/31 (Fri) 00:55",
+          "evidence": false
+        },
+        {
+          "index": 23,
+          "session_id": "answer_52382508_1",
+          "date": "2023/04/11 (Tue) 08:03",
+          "evidence": true
+        },
+        {
+          "index": 26,
+          "session_id": "ultrachat_201608",
+          "date": "2023/06/09 (Fri) 13:40",
+          "evidence": false
+        },
+        {
+          "index": 38,
+          "session_id": "89749c78_2",
+          "date": "2023/10/15 (Sun) 00:03",
+          "evidence": false
+        },
+        {
+          "index": 50,
+          "session_id": "ultrachat_332885",
+          "date": "2023/10/15 (Sun) 02:39",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "8ca0085a_1",
+          "date": "2023/10/15 (Sun) 07:14",
+          "evidence": false
+        },
+        {
+          "index": 35,
+          "session_id": "sharegpt_bSlIUYf_32",
+          "date": "2023/10/15 (Sun) 18:31",
+          "evidence": false
+        },
+        {
+          "index": 49,
+          "session_id": "a7f0c11d_3",
+          "date": "2023/10/15 (Sun) 19:26",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "answer_52382508_2",
+          "date": "2023/10/15 (Sun) 20:50",
+          "evidence": true
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "3ff2f33ca32e471f573bff6d5702fdb2",
+            "7c93067d20e5d9de2b27488643a7d7ab"
+          ],
+          [
+            "3a425d42a3c48aa42e23dfa6f775c235",
+            "7c93067d20e5d9de2b27488643a7d7ab"
+          ]
+        ],
+        "old": [
+          [
+            "693a524853181fbdc78c975687967f30",
+            "c6e4602bc88e715a059f073ae7879dc4"
+          ],
+          [
+            "6ce0d49354490ed3cd67e547e9804e93",
+            "c6e4602bc88e715a059f073ae7879dc4"
+          ],
+          [
+            "7667bc7b78f5362444f15f64ec6f1ef7",
+            "c6e4602bc88e715a059f073ae7879dc4"
+          ],
+          [
+            "616fc257a68d5e5ce6eababf84e84076",
+            "c6e4602bc88e715a059f073ae7879dc4"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "5a4f22c0",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/21 (Wed) 13:02",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 0,
+          "session_id": "b10f3828_1",
+          "date": "2023/04/25 (Tue) 10:13",
+          "evidence": false
+        },
+        {
+          "index": 5,
+          "session_id": "ultrachat_208478",
+          "date": "2023/05/19 (Fri) 18:15",
+          "evidence": false
+        },
+        {
+          "index": 6,
+          "session_id": "7e3fa056_3",
+          "date": "2023/05/21 (Sun) 04:19",
+          "evidence": false
+        },
+        {
+          "index": 9,
+          "session_id": "sharegpt_YBkX9I1_0",
+          "date": "2023/05/23 (Tue) 12:34",
+          "evidence": false
+        },
+        {
+          "index": 7,
+          "session_id": "answer_b0f3dfff_1",
+          "date": "2023/05/23 (Tue) 20:06",
+          "evidence": true
+        },
+        {
+          "index": 23,
+          "session_id": "sharegpt_XIimoNW_0",
+          "date": "2023/05/24 (Wed) 22:49",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "answer_b0f3dfff_2",
+          "date": "2023/05/26 (Fri) 20:48",
+          "evidence": true
+        },
+        {
+          "index": 42,
+          "session_id": "sharegpt_AndeHJY_0",
+          "date": "2023/05/30 (Tue) 08:47",
+          "evidence": false
+        },
+        {
+          "index": 43,
+          "session_id": "sharegpt_I0uNTjm_22",
+          "date": "2023/05/31 (Wed) 10:33",
+          "evidence": false
+        },
+        {
+          "index": 45,
+          "session_id": "1813a791",
+          "date": "2023/06/13 (Tue) 18:14",
+          "evidence": false
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "244fe8dbedf5d6513e9bffd8e2268a71"
+          ],
+          [
+            "c3042f50ae47b5ff00c4cdeb24c32c06",
+            "5637a23a038ee275f943bbb7b35810fb"
+          ]
+        ],
+        "old": []
+      }
+    },
+    {
+      "question_id": "4d6b87c8",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/03 (Sat) 15:47",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 0,
+          "session_id": "6c51fa7e_3",
+          "date": "2023/04/20 (Thu) 05:18",
+          "evidence": false
+        },
+        {
+          "index": 17,
+          "session_id": "answer_766ab8da_1",
+          "date": "2023/05/20 (Sat) 10:19",
+          "evidence": true
+        },
+        {
+          "index": 22,
+          "session_id": "ultrachat_553015",
+          "date": "2023/05/20 (Sat) 10:47",
+          "evidence": false
+        },
+        {
+          "index": 32,
+          "session_id": "sharegpt_FYqt26U_0",
+          "date": "2023/05/21 (Sun) 00:27",
+          "evidence": false
+        },
+        {
+          "index": 28,
+          "session_id": "85da7827",
+          "date": "2023/05/21 (Sun) 06:29",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "ultrachat_436945",
+          "date": "2023/05/21 (Sun) 10:26",
+          "evidence": false
+        },
+        {
+          "index": 47,
+          "session_id": "answer_766ab8da_2",
+          "date": "2023/05/22 (Mon) 03:27",
+          "evidence": true
+        },
+        {
+          "index": 46,
+          "session_id": "ultrachat_361817",
+          "date": "2023/05/22 (Mon) 08:42",
+          "evidence": false
+        },
+        {
+          "index": 41,
+          "session_id": "4cbe4e20_1",
+          "date": "2023/05/22 (Mon) 09:07",
+          "evidence": false
+        },
+        {
+          "index": 42,
+          "session_id": "ultrachat_101279",
+          "date": "2023/05/22 (Mon) 23:05",
+          "evidence": false
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "80a6c513f49dcee87e132b2b78fc86d9"
+          ],
+          [
+            "071871b7e80cf51d2ffa43ecc095674d"
+          ]
+        ],
+        "old": [
+          [
+            "e107af6dca909e7a265b02ccf9e09a32"
+          ],
+          [
+            "2629ece5aea62c07273390d336cc2068"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "07741c44",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/11/30 (Thu) 23:52",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 3,
+          "session_id": "d1d6b55b_1",
+          "date": "2023/07/22 (Sat) 08:45",
+          "evidence": false
+        },
+        {
+          "index": 4,
+          "session_id": "ultrachat_355211",
+          "date": "2023/07/23 (Sun) 02:31",
+          "evidence": false
+        },
+        {
+          "index": 7,
+          "session_id": "answer_7e9ad7b4_1",
+          "date": "2023/08/11 (Fri) 02:38",
+          "evidence": true
+        },
+        {
+          "index": 11,
+          "session_id": "sharegpt_CEWG2XW_0",
+          "date": "2023/09/06 (Wed) 08:19",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "8d969f3e_2",
+          "date": "2023/09/19 (Tue) 20:14",
+          "evidence": false
+        },
+        {
+          "index": 18,
+          "session_id": "536c3cdd",
+          "date": "2023/09/29 (Fri) 00:07",
+          "evidence": false
+        },
+        {
+          "index": 30,
+          "session_id": "answer_7e9ad7b4_2",
+          "date": "2023/11/30 (Thu) 11:44",
+          "evidence": true
+        },
+        {
+          "index": 45,
+          "session_id": "1e0c4b50",
+          "date": "2023/11/30 (Thu) 11:52",
+          "evidence": false
+        },
+        {
+          "index": 42,
+          "session_id": "ultrachat_570083",
+          "date": "2023/11/30 (Thu) 16:16",
+          "evidence": false
+        },
+        {
+          "index": 49,
+          "session_id": "sharegpt_XBgnox4_0",
+          "date": "2023/11/30 (Thu) 23:31",
+          "evidence": false
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "e2073997a4170d7d6506ebeaad9f1323",
+            "6c3ff2d554033aec9661a618d9748f45",
+            "70c82eb41d9e4bba53f744249a4c012f"
+          ],
+          [
+            "e2073997a4170d7d6506ebeaad9f1323",
+            "26b5ffc0167750c8fe9c11f2c1981e3c",
+            "70c82eb41d9e4bba53f744249a4c012f"
+          ],
+          [
+            "e2073997a4170d7d6506ebeaad9f1323",
+            "70c82eb41d9e4bba53f744249a4c012f"
+          ]
+        ],
+        "old": []
+      }
+    },
+    {
+      "question_id": "1cea1afa",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/14 (Wed) 13:43",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 5,
+          "session_id": "sharegpt_5TilZ4R_41",
+          "date": "2023/05/27 (Sat) 06:28",
+          "evidence": false
+        },
+        {
+          "index": 2,
+          "session_id": "answer_79c395a9_1",
+          "date": "2023/05/27 (Sat) 07:39",
+          "evidence": true
+        },
+        {
+          "index": 18,
+          "session_id": "2a0c336c",
+          "date": "2023/05/27 (Sat) 16:48",
+          "evidence": false
+        },
+        {
+          "index": 24,
+          "session_id": "sharegpt_FlNrAJN_0",
+          "date": "2023/05/28 (Sun) 00:08",
+          "evidence": false
+        },
+        {
+          "index": 33,
+          "session_id": "ultrachat_51727",
+          "date": "2023/05/28 (Sun) 02:21",
+          "evidence": false
+        },
+        {
+          "index": 23,
+          "session_id": "sharegpt_zWXjSog_16",
+          "date": "2023/05/28 (Sun) 07:01",
+          "evidence": false
+        },
+        {
+          "index": 29,
+          "session_id": "ultrachat_318281",
+          "date": "2023/05/28 (Sun) 08:06",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "52d46b4a_1",
+          "date": "2023/05/28 (Sun) 21:03",
+          "evidence": false
+        },
+        {
+          "index": 27,
+          "session_id": "sharegpt_gehd6gz_0",
+          "date": "2023/05/28 (Sun) 22:02",
+          "evidence": false
+        },
+        {
+          "index": 47,
+          "session_id": "answer_79c395a9_2",
+          "date": "2023/05/28 (Sun) 22:57",
+          "evidence": true
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "43ca320b80abb8d46eb3ba92126b96fd"
+          ],
+          [
+            "b13df7c7b28d785a277f7fa800390217",
+            "2225fc54a3946457261ec30fa6f207db"
+          ]
+        ],
+        "old": [
+          [
+            "548966adbbacebe05ef6fabbefa27729"
+          ],
+          [
+            "aed9be795aa31ba8db3b0b653479fd97",
+            "2225fc54a3946457261ec30fa6f207db"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "e493bb7c",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/11/18 (Sat) 19:24",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 8,
+          "session_id": "answer_1a374afa_1",
+          "date": "2023/07/11 (Tue) 09:13",
+          "evidence": true
+        },
+        {
+          "index": 10,
+          "session_id": "ultrachat_415114",
+          "date": "2023/07/16 (Sun) 04:18",
+          "evidence": false
+        },
+        {
+          "index": 21,
+          "session_id": "ultrachat_575969",
+          "date": "2023/08/18 (Fri) 17:14",
+          "evidence": false
+        },
+        {
+          "index": 28,
+          "session_id": "47693140_1",
+          "date": "2023/10/05 (Thu) 21:09",
+          "evidence": false
+        },
+        {
+          "index": 30,
+          "session_id": "answer_1a374afa_2",
+          "date": "2023/10/30 (Mon) 16:38",
+          "evidence": true
+        },
+        {
+          "index": 32,
+          "session_id": "ultrachat_555062",
+          "date": "2023/10/31 (Tue) 06:52",
+          "evidence": false
+        },
+        {
+          "index": 37,
+          "session_id": "ultrachat_247306",
+          "date": "2023/11/05 (Sun) 12:00",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "a07aa623_2",
+          "date": "2023/11/11 (Sat) 19:50",
+          "evidence": false
+        },
+        {
+          "index": 47,
+          "session_id": "sharegpt_Lacd1qM_15",
+          "date": "2023/11/16 (Thu) 01:55",
+          "evidence": false
+        },
+        {
+          "index": 48,
+          "session_id": "sharegpt_LbqrSdB_0",
+          "date": "2023/11/16 (Thu) 16:49",
+          "evidence": false
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "fb9fa3e0c886ed8c58770a31ddbbdbb5"
+          ],
+          [
+            "8e4f78a21325cde9c605da4f5716bd1f",
+            "15e15482978a218bb28dbb1e0f6cdce3",
+            "6f4227bbe9c422dd7a41082a819aab0b"
+          ],
+          [
+            "8e4f78a21325cde9c605da4f5716bd1f",
+            "880f000c7f62570e2aea36f7c3f9cafd",
+            "6f4227bbe9c422dd7a41082a819aab0b"
+          ]
+        ],
+        "old": [
+          [
+            "321437a71804d3adef64e8350b8d9642",
+            "7871e320ac5f7033366a5a568e1b6053"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "ba61f0b9",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/08/03 (Thu) 06:02",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 4,
+          "session_id": "ultrachat_346658",
+          "date": "2023/01/01 (Sun) 06:20",
+          "evidence": false
+        },
+        {
+          "index": 5,
+          "session_id": "sharegpt_u1AM5RT_7",
+          "date": "2023/01/02 (Mon) 23:47",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "bebb612f",
+          "date": "2023/01/05 (Thu) 00:45",
+          "evidence": false
+        },
+        {
+          "index": 13,
+          "session_id": "answer_f377cda7_1",
+          "date": "2023/01/18 (Wed) 13:09",
+          "evidence": true
+        },
+        {
+          "index": 23,
+          "session_id": "sharegpt_7E53b59_0",
+          "date": "2023/03/15 (Wed) 23:59",
+          "evidence": false
+        },
+        {
+          "index": 31,
+          "session_id": "ultrachat_421876",
+          "date": "2023/05/02 (Tue) 19:32",
+          "evidence": false
+        },
+        {
+          "index": 33,
+          "session_id": "sharegpt_hccQjAV_0",
+          "date": "2023/05/23 (Tue) 23:17",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "sharegpt_gLlXkQH_27",
+          "date": "2023/05/30 (Tue) 00:47",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "answer_f377cda7_2",
+          "date": "2023/07/20 (Thu) 16:38",
+          "evidence": true
+        },
+        {
+          "index": 44,
+          "session_id": "daca659d",
+          "date": "2023/07/23 (Sun) 17:18",
+          "evidence": false
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "fb2c212475649147231764a777490e39"
+          ],
+          [
+            "0d5ba72b7db55a81735ffaff9f2ce753"
+          ]
+        ],
+        "old": [
+          [
+            "e0a932af27407136f32446d1d020825d"
+          ],
+          [
+            "61d7274175a69df4d35c019307947f30"
+          ],
+          [
+            "dc7c257b0adce141682c3e2560133138"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "5c40ec5b",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/10/30 (Mon) 13:39",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 0,
+          "session_id": "156988fe",
+          "date": "2023/07/12 (Wed) 13:46",
+          "evidence": false
+        },
+        {
+          "index": 2,
+          "session_id": "ea67b29e_1",
+          "date": "2023/07/14 (Fri) 01:37",
+          "evidence": false
+        },
+        {
+          "index": 14,
+          "session_id": "9eb7bb35",
+          "date": "2023/08/10 (Thu) 15:15",
+          "evidence": false
+        },
+        {
+          "index": 16,
+          "session_id": "answer_1cb52d0a_1",
+          "date": "2023/08/11 (Fri) 08:32",
+          "evidence": true
+        },
+        {
+          "index": 18,
+          "session_id": "be050ab3_2",
+          "date": "2023/08/15 (Tue) 22:18",
+          "evidence": false
+        },
+        {
+          "index": 27,
+          "session_id": "sharegpt_AVnVlaF_0",
+          "date": "2023/08/28 (Mon) 12:05",
+          "evidence": false
+        },
+        {
+          "index": 43,
+          "session_id": "sharegpt_dBQwSJX_0",
+          "date": "2023/09/22 (Fri) 07:47",
+          "evidence": false
+        },
+        {
+          "index": 47,
+          "session_id": "ec00a866_1",
+          "date": "2023/09/28 (Thu) 13:57",
+          "evidence": false
+        },
+        {
+          "index": 49,
+          "session_id": "6446f6e6",
+          "date": "2023/09/29 (Fri) 18:42",
+          "evidence": false
+        },
+        {
+          "index": 50,
+          "session_id": "answer_1cb52d0a_2",
+          "date": "2023/09/30 (Sat) 12:23",
+          "evidence": true
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "a9d4a7d0019d6b225b4bf96ed8a6aadf"
+          ],
+          [
+            "41193987ffd614a27645af3af7239867",
+            "71aab7cd4957ac61095600962fcc072d"
+          ],
+          [
+            "250a7bdcd5cb2c796344a9c20a7cb47e",
+            "71aab7cd4957ac61095600962fcc072d"
+          ]
+        ],
+        "old": []
+      }
+    },
+    {
+      "question_id": "b6019101",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/17 (Sat) 16:20",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 10,
+          "session_id": "ultrachat_72569",
+          "date": "2023/04/28 (Fri) 10:39",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "sharegpt_fD65zFW_0",
+          "date": "2023/05/06 (Sat) 01:14",
+          "evidence": false
+        },
+        {
+          "index": 18,
+          "session_id": "f3fcf4fd_1",
+          "date": "2023/05/06 (Sat) 07:19",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "sharegpt_v9WEVZG_0",
+          "date": "2023/05/06 (Sat) 08:29",
+          "evidence": false
+        },
+        {
+          "index": 17,
+          "session_id": "ultrachat_335894",
+          "date": "2023/05/06 (Sat) 18:59",
+          "evidence": false
+        },
+        {
+          "index": 24,
+          "session_id": "9bd36386",
+          "date": "2023/05/08 (Mon) 22:43",
+          "evidence": false
+        },
+        {
+          "index": 31,
+          "session_id": "sharegpt_a6pZtrg_0",
+          "date": "2023/05/11 (Thu) 02:01",
+          "evidence": false
+        },
+        {
+          "index": 36,
+          "session_id": "e0690aac_1",
+          "date": "2023/05/17 (Wed) 01:10",
+          "evidence": false
+        },
+        {
+          "index": 41,
+          "session_id": "answer_67074b4b_1",
+          "date": "2023/05/20 (Sat) 04:54",
+          "evidence": true
+        },
+        {
+          "index": 45,
+          "session_id": "answer_67074b4b_2",
+          "date": "2023/05/29 (Mon) 02:47",
+          "evidence": true
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "d0aff8ff5fb9921d686a09a01e4f72c4"
+          ],
+          [
+            "91cca398d5a55b015f6b2e3fed6b65e1"
+          ]
+        ],
+        "old": [
+          [
+            "449a26a146882c29c952fc78feeb2d56"
+          ],
+          [
+            "292e3a1d79cbf3ddb756e39ebcb02805"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "184da446",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/17 (Sat) 04:02",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 4,
+          "session_id": "ultrachat_195877",
+          "date": "2023/05/20 (Sat) 12:46",
+          "evidence": false
+        },
+        {
+          "index": 3,
+          "session_id": "sharegpt_jjrmfdA_19",
+          "date": "2023/05/20 (Sat) 14:09",
+          "evidence": false
+        },
+        {
+          "index": 1,
+          "session_id": "answer_e2f4f947_1",
+          "date": "2023/05/20 (Sat) 21:24",
+          "evidence": true
+        },
+        {
+          "index": 10,
+          "session_id": "e5f08e40",
+          "date": "2023/05/21 (Sun) 06:32",
+          "evidence": false
+        },
+        {
+          "index": 14,
+          "session_id": "341a737e",
+          "date": "2023/05/22 (Mon) 21:29",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "sharegpt_CcQ9JCK_7",
+          "date": "2023/05/23 (Tue) 03:59",
+          "evidence": false
+        },
+        {
+          "index": 35,
+          "session_id": "ultrachat_84199",
+          "date": "2023/05/28 (Sun) 11:59",
+          "evidence": false
+        },
+        {
+          "index": 36,
+          "session_id": "fcddf7d1_2",
+          "date": "2023/05/29 (Mon) 04:02",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "answer_e2f4f947_2",
+          "date": "2023/05/29 (Mon) 09:12",
+          "evidence": true
+        },
+        {
+          "index": 41,
+          "session_id": "sharegpt_is5kWt2_0",
+          "date": "2023/06/06 (Tue) 10:19",
+          "evidence": false
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "3e96f1fc64441e1f676a41a0854dd405"
+          ],
+          [
+            "7662f7b3f10c9925f73f12dcf24d0f1d",
+            "5b529935f1c7b5143190b59cc9083614",
+            "ae86bdb2a4198977ea767d2fd8722017"
+          ],
+          [
+            "7662f7b3f10c9925f73f12dcf24d0f1d",
+            "5b529935f1c7b5143190b59cc9083614",
+            "6550cffed96d43bbc8c9f634a6a10d62",
+            "ae86bdb2a4198977ea767d2fd8722017"
+          ]
+        ],
+        "old": [
+          [
+            "8ee8e653e342390733f6b163a4668c40"
+          ],
+          [
+            "7662f7b3f10c9925f73f12dcf24d0f1d",
+            "5b529935f1c7b5143190b59cc9083614"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "59524333",
+      "category": "knowledge-update",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/06 (Tue) 16:35",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 6,
+          "session_id": "answer_b28f2c7a_1",
+          "date": "2023/02/11 (Sat) 07:00",
+          "evidence": true
+        },
+        {
+          "index": 9,
+          "session_id": "sharegpt_S6bD7yp_0",
+          "date": "2023/02/20 (Mon) 19:42",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "sharegpt_dRn7b5l_293",
+          "date": "2023/03/11 (Sat) 06:47",
+          "evidence": false
+        },
+        {
+          "index": 26,
+          "session_id": "4507b423",
+          "date": "2023/04/24 (Mon) 08:42",
+          "evidence": false
+        },
+        {
+          "index": 31,
+          "session_id": "c0a398a5_2",
+          "date": "2023/05/06 (Sat) 21:35",
+          "evidence": false
+        },
+        {
+          "index": 33,
+          "session_id": "8953c8c8_2",
+          "date": "2023/05/13 (Sat) 13:28",
+          "evidence": false
+        },
+        {
+          "index": 37,
+          "session_id": "e4882e09_5",
+          "date": "2023/05/24 (Wed) 22:03",
+          "evidence": false
+        },
+        {
+          "index": 38,
+          "session_id": "4c967baa_2",
+          "date": "2023/05/25 (Thu) 11:33",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "answer_b28f2c7a_2",
+          "date": "2023/05/30 (Tue) 07:52",
+          "evidence": true
+        },
+        {
+          "index": 39,
+          "session_id": "08921633",
+          "date": "2023/05/30 (Tue) 20:42",
+          "evidence": false
+        }
+      ],
+      "update": {
+        "new": [
+          [
+            "2255e10fd4a0dbe1b0e2d67efe3d28de",
+            "c190d5efb2910a2a1b7a1b756cdb9b79"
+          ],
+          [
+            "7596539bef50d502ab1fae6eabab4cea",
+            "c190d5efb2910a2a1b7a1b756cdb9b79"
+          ],
+          [
+            "7596539bef50d502ab1fae6eabab4cea",
+            "c190d5efb2910a2a1b7a1b756cdb9b79"
+          ]
+        ],
+        "old": [
+          [
+            "9507d21dff72a26c693bf3a2dbaf2401",
+            "c190d5efb2910a2a1b7a1b756cdb9b79"
+          ],
+          [
+            "b3a218ca69341fefcf4d9531208bd8ee",
+            "c190d5efb2910a2a1b7a1b756cdb9b79"
+          ],
+          [
+            "b3a218ca69341fefcf4d9531208bd8ee",
+            "c190d5efb2910a2a1b7a1b756cdb9b79"
+          ]
+        ]
+      }
+    },
+    {
+      "question_id": "fca70973",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/08/15 (Tue) 23:59",
+      "smoke": true,
+      "sessions": [
+        {
+          "index": 2,
+          "session_id": "ultrachat_242407",
+          "date": "2023/08/15 (Tue) 00:59",
+          "evidence": false
+        },
+        {
+          "index": 5,
+          "session_id": "2f2884ad_1",
+          "date": "2023/08/15 (Tue) 02:18",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "0bf06178_2",
+          "date": "2023/08/15 (Tue) 10:51",
+          "evidence": false
+        },
+        {
+          "index": 20,
+          "session_id": "sharegpt_fPvtTbw_0",
+          "date": "2023/08/15 (Tue) 10:51",
+          "evidence": false
+        },
+        {
+          "index": 25,
+          "session_id": "ultrachat_3370",
+          "date": "2023/08/15 (Tue) 13:58",
+          "evidence": false
+        },
+        {
+          "index": 29,
+          "session_id": "302434c2_1",
+          "date": "2023/08/15 (Tue) 16:15",
+          "evidence": false
+        },
+        {
+          "index": 35,
+          "session_id": "ultrachat_228631",
+          "date": "2023/08/15 (Tue) 20:14",
+          "evidence": false
+        },
+        {
+          "index": 42,
+          "session_id": "fc005760",
+          "date": "2023/08/15 (Tue) 23:12",
+          "evidence": false
+        },
+        {
+          "index": 43,
+          "session_id": "99b061c5_1",
+          "date": "2023/08/15 (Tue) 23:16",
+          "evidence": false
+        },
+        {
+          "index": 44,
+          "session_id": "answer_a1e169b1",
+          "date": "2023/08/15 (Tue) 23:49",
+          "evidence": true
+        }
+      ]
+    },
+    {
+      "question_id": "505af2f5",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 20:16",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 2,
+          "session_id": "baf33acc",
+          "date": "2023/05/20 (Sat) 08:13",
+          "evidence": false
+        },
+        {
+          "index": 3,
+          "session_id": "sharegpt_bTDMt3m_80",
+          "date": "2023/05/20 (Sat) 08:43",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "answer_f3164f2c",
+          "date": "2023/05/21 (Sun) 10:36",
+          "evidence": true
+        },
+        {
+          "index": 9,
+          "session_id": "sharegpt_Ob4KIVf_0",
+          "date": "2023/05/21 (Sun) 13:31",
+          "evidence": false
+        },
+        {
+          "index": 22,
+          "session_id": "sharegpt_XrAhTcb_0",
+          "date": "2023/05/24 (Wed) 10:10",
+          "evidence": false
+        },
+        {
+          "index": 27,
+          "session_id": "ebeb4c51",
+          "date": "2023/05/25 (Thu) 18:38",
+          "evidence": false
+        },
+        {
+          "index": 33,
+          "session_id": "ultrachat_208471",
+          "date": "2023/05/26 (Fri) 10:20",
+          "evidence": false
+        },
+        {
+          "index": 37,
+          "session_id": "ultrachat_342931",
+          "date": "2023/05/27 (Sat) 12:24",
+          "evidence": false
+        },
+        {
+          "index": 51,
+          "session_id": "ultrachat_501655",
+          "date": "2023/05/30 (Tue) 14:55",
+          "evidence": false
+        },
+        {
+          "index": 52,
+          "session_id": "af631aa3_1",
+          "date": "2023/05/30 (Tue) 19:20",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "35a27287",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 22:15",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 1,
+          "session_id": "ultrachat_16847",
+          "date": "2023/05/20 (Sat) 02:40",
+          "evidence": false
+        },
+        {
+          "index": 2,
+          "session_id": "9aad36bb_2",
+          "date": "2023/05/20 (Sat) 03:27",
+          "evidence": false
+        },
+        {
+          "index": 3,
+          "session_id": "ultrachat_152094",
+          "date": "2023/05/20 (Sat) 21:42",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "ultrachat_557683",
+          "date": "2023/05/22 (Mon) 07:30",
+          "evidence": false
+        },
+        {
+          "index": 13,
+          "session_id": "ultrachat_39307",
+          "date": "2023/05/22 (Mon) 23:51",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "0a00a4ca_2",
+          "date": "2023/05/24 (Wed) 01:19",
+          "evidence": false
+        },
+        {
+          "index": 29,
+          "session_id": "sharegpt_d6Xeauh_0",
+          "date": "2023/05/27 (Sat) 07:06",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "sharegpt_2LrB18X_13",
+          "date": "2023/05/28 (Sun) 13:38",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "answer_9b182436",
+          "date": "2023/05/29 (Mon) 12:32",
+          "evidence": true
+        },
+        {
+          "index": 41,
+          "session_id": "c9b1c309_4",
+          "date": "2023/05/29 (Mon) 12:38",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "75832dbd",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 13:53",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 6,
+          "session_id": "ultrachat_382018",
+          "date": "2023/05/21 (Sun) 04:50",
+          "evidence": false
+        },
+        {
+          "index": 7,
+          "session_id": "answer_d87a6ef8",
+          "date": "2023/05/22 (Mon) 00:37",
+          "evidence": true
+        },
+        {
+          "index": 15,
+          "session_id": "sharegpt_dY4gqkH_0",
+          "date": "2023/05/23 (Tue) 00:40",
+          "evidence": false
+        },
+        {
+          "index": 16,
+          "session_id": "sharegpt_9srz3L6_0",
+          "date": "2023/05/23 (Tue) 09:40",
+          "evidence": false
+        },
+        {
+          "index": 20,
+          "session_id": "ultrachat_35520",
+          "date": "2023/05/24 (Wed) 01:14",
+          "evidence": false
+        },
+        {
+          "index": 23,
+          "session_id": "1ef63c66",
+          "date": "2023/05/24 (Wed) 05:29",
+          "evidence": false
+        },
+        {
+          "index": 30,
+          "session_id": "9398da02",
+          "date": "2023/05/26 (Fri) 18:51",
+          "evidence": false
+        },
+        {
+          "index": 42,
+          "session_id": "sharegpt_GrLzv0V_262",
+          "date": "2023/05/29 (Mon) 02:44",
+          "evidence": false
+        },
+        {
+          "index": 44,
+          "session_id": "sharegpt_9ApEWXK_0",
+          "date": "2023/05/29 (Mon) 05:03",
+          "evidence": false
+        },
+        {
+          "index": 46,
+          "session_id": "ultrachat_74821",
+          "date": "2023/05/29 (Mon) 13:58",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "07b6f563",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 21:46",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 7,
+          "session_id": "ultrachat_221828",
+          "date": "2023/05/21 (Sun) 07:30",
+          "evidence": false
+        },
+        {
+          "index": 9,
+          "session_id": "4bebc782_1",
+          "date": "2023/05/21 (Sun) 14:49",
+          "evidence": false
+        },
+        {
+          "index": 12,
+          "session_id": "66ab6260",
+          "date": "2023/05/22 (Mon) 03:30",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "14111681_1",
+          "date": "2023/05/24 (Wed) 19:50",
+          "evidence": false
+        },
+        {
+          "index": 23,
+          "session_id": "dcc7f430_1",
+          "date": "2023/05/25 (Thu) 05:48",
+          "evidence": false
+        },
+        {
+          "index": 26,
+          "session_id": "sharegpt_4Wjx3pH_0",
+          "date": "2023/05/25 (Thu) 15:50",
+          "evidence": false
+        },
+        {
+          "index": 28,
+          "session_id": "5e7b1c98_1",
+          "date": "2023/05/26 (Fri) 01:23",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "answer_d03098f9",
+          "date": "2023/05/27 (Sat) 13:52",
+          "evidence": true
+        },
+        {
+          "index": 41,
+          "session_id": "ultrachat_432813",
+          "date": "2023/05/28 (Sun) 01:45",
+          "evidence": false
+        },
+        {
+          "index": 48,
+          "session_id": "fd18e0dd_2",
+          "date": "2023/05/30 (Tue) 05:47",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "0a34ad58",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 22:40",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 1,
+          "session_id": "ultrachat_11865",
+          "date": "2023/05/20 (Sat) 09:44",
+          "evidence": false
+        },
+        {
+          "index": 2,
+          "session_id": "ultrachat_320548",
+          "date": "2023/05/21 (Sun) 04:58",
+          "evidence": false
+        },
+        {
+          "index": 10,
+          "session_id": "1e65e79a",
+          "date": "2023/05/22 (Mon) 22:10",
+          "evidence": false
+        },
+        {
+          "index": 12,
+          "session_id": "4b495a04_1",
+          "date": "2023/05/22 (Mon) 23:04",
+          "evidence": false
+        },
+        {
+          "index": 13,
+          "session_id": "answer_cebb7159",
+          "date": "2023/05/22 (Mon) 23:46",
+          "evidence": true
+        },
+        {
+          "index": 28,
+          "session_id": "02f2ab8e_1",
+          "date": "2023/05/26 (Fri) 12:28",
+          "evidence": false
+        },
+        {
+          "index": 29,
+          "session_id": "44fc2b1e",
+          "date": "2023/05/26 (Fri) 15:01",
+          "evidence": false
+        },
+        {
+          "index": 39,
+          "session_id": "90342357_3",
+          "date": "2023/05/30 (Tue) 08:55",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "38e81260_1",
+          "date": "2023/05/30 (Tue) 11:43",
+          "evidence": false
+        },
+        {
+          "index": 41,
+          "session_id": "5c0574b1",
+          "date": "2023/05/30 (Tue) 18:13",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "a89d7624",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 21:17",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 3,
+          "session_id": "1b133cc2",
+          "date": "2023/05/20 (Sat) 15:59",
+          "evidence": false
+        },
+        {
+          "index": 6,
+          "session_id": "6ec23dc5_1",
+          "date": "2023/05/21 (Sun) 18:29",
+          "evidence": false
+        },
+        {
+          "index": 11,
+          "session_id": "ultrachat_30787",
+          "date": "2023/05/23 (Tue) 10:45",
+          "evidence": false
+        },
+        {
+          "index": 14,
+          "session_id": "sharegpt_kay3NZp_0",
+          "date": "2023/05/23 (Tue) 22:26",
+          "evidence": false
+        },
+        {
+          "index": 16,
+          "session_id": "dc9bf721_2",
+          "date": "2023/05/24 (Wed) 03:38",
+          "evidence": false
+        },
+        {
+          "index": 24,
+          "session_id": "02f70006_1",
+          "date": "2023/05/25 (Thu) 02:34",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "answer_8f15ac24",
+          "date": "2023/05/27 (Sat) 14:23",
+          "evidence": true
+        },
+        {
+          "index": 38,
+          "session_id": "bef3247f_1",
+          "date": "2023/05/28 (Sun) 06:15",
+          "evidence": false
+        },
+        {
+          "index": 42,
+          "session_id": "733e443a_4",
+          "date": "2023/05/28 (Sun) 21:56",
+          "evidence": false
+        },
+        {
+          "index": 45,
+          "session_id": "ultrachat_19412",
+          "date": "2023/05/29 (Mon) 12:48",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "8a2466db",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 22:03",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 7,
+          "session_id": "84f2d563_1",
+          "date": "2023/05/21 (Sun) 11:35",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "answer_edb03329",
+          "date": "2023/05/21 (Sun) 14:21",
+          "evidence": true
+        },
+        {
+          "index": 9,
+          "session_id": "b2b3936f_2",
+          "date": "2023/05/21 (Sun) 17:37",
+          "evidence": false
+        },
+        {
+          "index": 17,
+          "session_id": "ultrachat_518169",
+          "date": "2023/05/23 (Tue) 00:02",
+          "evidence": false
+        },
+        {
+          "index": 22,
+          "session_id": "6a5b5a78",
+          "date": "2023/05/24 (Wed) 14:08",
+          "evidence": false
+        },
+        {
+          "index": 24,
+          "session_id": "sharegpt_Lu8QdAg_15",
+          "date": "2023/05/24 (Wed) 19:23",
+          "evidence": false
+        },
+        {
+          "index": 25,
+          "session_id": "ultrachat_10500",
+          "date": "2023/05/25 (Thu) 11:54",
+          "evidence": false
+        },
+        {
+          "index": 27,
+          "session_id": "3392c0c7",
+          "date": "2023/05/25 (Thu) 16:12",
+          "evidence": false
+        },
+        {
+          "index": 29,
+          "session_id": "sharegpt_7edkkdO_19",
+          "date": "2023/05/26 (Fri) 03:46",
+          "evidence": false
+        },
+        {
+          "index": 41,
+          "session_id": "sharegpt_zPFeTa9_0",
+          "date": "2023/05/28 (Sun) 10:20",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "d6233ab6",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 01:29",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 7,
+          "session_id": "sharegpt_cmJ4jdp_0",
+          "date": "2023/05/22 (Mon) 17:34",
+          "evidence": false
+        },
+        {
+          "index": 10,
+          "session_id": "bffd3a87",
+          "date": "2023/05/23 (Tue) 08:24",
+          "evidence": false
+        },
+        {
+          "index": 12,
+          "session_id": "answer_b0fac439",
+          "date": "2023/05/23 (Tue) 16:25",
+          "evidence": true
+        },
+        {
+          "index": 18,
+          "session_id": "sharegpt_hRCFRol_0",
+          "date": "2023/05/25 (Thu) 14:07",
+          "evidence": false
+        },
+        {
+          "index": 25,
+          "session_id": "32f28c7b_1",
+          "date": "2023/05/26 (Fri) 19:57",
+          "evidence": false
+        },
+        {
+          "index": 28,
+          "session_id": "ultrachat_125013",
+          "date": "2023/05/27 (Sat) 15:22",
+          "evidence": false
+        },
+        {
+          "index": 29,
+          "session_id": "ecfd2047_1",
+          "date": "2023/05/27 (Sat) 15:29",
+          "evidence": false
+        },
+        {
+          "index": 35,
+          "session_id": "911f859b_5",
+          "date": "2023/05/28 (Sun) 13:18",
+          "evidence": false
+        },
+        {
+          "index": 42,
+          "session_id": "ultrachat_381432",
+          "date": "2023/05/29 (Mon) 12:43",
+          "evidence": false
+        },
+        {
+          "index": 43,
+          "session_id": "c927ffbb",
+          "date": "2023/05/29 (Mon) 19:04",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "b6025781",
+      "category": "single-session-preference",
+      "question_type": "single-session-preference",
+      "question_date": "2023/05/30 (Tue) 21:41",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 1,
+          "session_id": "ultrachat_382102",
+          "date": "2023/05/20 (Sat) 12:23",
+          "evidence": false
+        },
+        {
+          "index": 2,
+          "session_id": "ultrachat_227067",
+          "date": "2023/05/21 (Sun) 03:26",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "answer_8414cc57",
+          "date": "2023/05/23 (Tue) 13:10",
+          "evidence": true
+        },
+        {
+          "index": 26,
+          "session_id": "ultrachat_368546",
+          "date": "2023/05/25 (Thu) 00:21",
+          "evidence": false
+        },
+        {
+          "index": 27,
+          "session_id": "ultrachat_174702",
+          "date": "2023/05/25 (Thu) 01:58",
+          "evidence": false
+        },
+        {
+          "index": 28,
+          "session_id": "1a693999_4",
+          "date": "2023/05/25 (Thu) 04:15",
+          "evidence": false
+        },
+        {
+          "index": 33,
+          "session_id": "705b5399_2",
+          "date": "2023/05/27 (Sat) 01:28",
+          "evidence": false
+        },
+        {
+          "index": 40,
+          "session_id": "d6f2cbe7_2",
+          "date": "2023/05/28 (Sun) 14:38",
+          "evidence": false
+        },
+        {
+          "index": 42,
+          "session_id": "79987901_2",
+          "date": "2023/05/30 (Tue) 01:21",
+          "evidence": false
+        },
+        {
+          "index": 45,
+          "session_id": "ultrachat_177995",
+          "date": "2023/05/30 (Tue) 17:12",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "2133c1b5_abs",
+      "category": "abstention",
+      "question_type": "knowledge-update",
+      "question_date": "2023/10/15 (Sun) 10:21",
+      "smoke": true,
+      "sessions": [
+        {
+          "index": 3,
+          "session_id": "sharegpt_NxqiM3k_0",
+          "date": "2023/03/18 (Sat) 02:58",
+          "evidence": false
+        },
+        {
+          "index": 9,
+          "session_id": "answer_52382508_abs_1",
+          "date": "2023/04/11 (Tue) 21:07",
+          "evidence": true
+        },
+        {
+          "index": 14,
+          "session_id": "ultrachat_543717",
+          "date": "2023/05/04 (Thu) 12:50",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "10541a2c_1",
+          "date": "2023/07/02 (Sun) 20:59",
+          "evidence": false
+        },
+        {
+          "index": 25,
+          "session_id": "ultrachat_433232",
+          "date": "2023/08/17 (Thu) 21:23",
+          "evidence": false
+        },
+        {
+          "index": 31,
+          "session_id": "d0cfe938_1",
+          "date": "2023/10/04 (Wed) 01:01",
+          "evidence": false
+        },
+        {
+          "index": 32,
+          "session_id": "answer_52382508_abs_2",
+          "date": "2023/10/15 (Sun) 03:36",
+          "evidence": true
+        },
+        {
+          "index": 49,
+          "session_id": "sharegpt_M5JnA12_12",
+          "date": "2023/10/15 (Sun) 06:01",
+          "evidence": false
+        },
+        {
+          "index": 48,
+          "session_id": "sharegpt_LmxRyal_9",
+          "date": "2023/10/15 (Sun) 11:09",
+          "evidence": false
+        },
+        {
+          "index": 33,
+          "session_id": "sharegpt_3gAvOdt_0",
+          "date": "2023/10/15 (Sun) 16:41",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "gpt4_fe651585_abs",
+      "category": "abstention",
+      "question_type": "temporal-reasoning",
+      "question_date": "2023/03/17 (Fri) 03:09",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 44,
+          "session_id": "93b0d84a",
+          "date": "2023/03/17 (Fri) 00:03",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "answer_65600ff6_abs_2",
+          "date": "2023/03/17 (Fri) 03:29",
+          "evidence": true
+        },
+        {
+          "index": 46,
+          "session_id": "sharegpt_7PLgNll_0",
+          "date": "2023/03/17 (Fri) 06:21",
+          "evidence": false
+        },
+        {
+          "index": 2,
+          "session_id": "answer_65600ff6_abs_1",
+          "date": "2023/03/17 (Fri) 09:14",
+          "evidence": true
+        },
+        {
+          "index": 39,
+          "session_id": "02f0738e_1",
+          "date": "2023/03/17 (Fri) 13:15",
+          "evidence": false
+        },
+        {
+          "index": 0,
+          "session_id": "sharegpt_jVFHJsP_0",
+          "date": "2023/03/17 (Fri) 15:10",
+          "evidence": false
+        },
+        {
+          "index": 13,
+          "session_id": "ultrachat_331641",
+          "date": "2023/03/17 (Fri) 16:57",
+          "evidence": false
+        },
+        {
+          "index": 9,
+          "session_id": "sharegpt_8whn8Qy_0",
+          "date": "2023/03/17 (Fri) 18:33",
+          "evidence": false
+        },
+        {
+          "index": 28,
+          "session_id": "sharegpt_6KWi23m_0",
+          "date": "2023/03/17 (Fri) 21:44",
+          "evidence": false
+        },
+        {
+          "index": 30,
+          "session_id": "ultrachat_351972",
+          "date": "2023/03/17 (Fri) 23:01",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "bc8a6e93_abs",
+      "category": "abstention",
+      "question_type": "single-session-user",
+      "question_date": "2023/05/30 (Tue) 15:26",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 0,
+          "session_id": "ultrachat_28895",
+          "date": "2023/05/20 (Sat) 03:43",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "ultrachat_551398",
+          "date": "2023/05/21 (Sun) 18:04",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "answer_e6143162_abs",
+          "date": "2023/05/23 (Tue) 06:24",
+          "evidence": true
+        },
+        {
+          "index": 22,
+          "session_id": "5abba521",
+          "date": "2023/05/24 (Wed) 21:28",
+          "evidence": false
+        },
+        {
+          "index": 32,
+          "session_id": "05532ea2",
+          "date": "2023/05/28 (Sun) 11:03",
+          "evidence": false
+        },
+        {
+          "index": 33,
+          "session_id": "b3763b6b_2",
+          "date": "2023/05/28 (Sun) 16:58",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "ba944cdc",
+          "date": "2023/05/28 (Sun) 20:06",
+          "evidence": false
+        },
+        {
+          "index": 35,
+          "session_id": "a51889ca_1",
+          "date": "2023/05/28 (Sun) 21:56",
+          "evidence": false
+        },
+        {
+          "index": 38,
+          "session_id": "86fa0672_1",
+          "date": "2023/05/29 (Mon) 14:08",
+          "evidence": false
+        },
+        {
+          "index": 39,
+          "session_id": "f2ce866d_2",
+          "date": "2023/05/29 (Mon) 16:30",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "09ba9854_abs",
+      "category": "abstention",
+      "question_type": "multi-session",
+      "question_date": "2023/05/30 (Tue) 22:56",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 0,
+          "session_id": "ultrachat_344390",
+          "date": "2023/05/20 (Sat) 01:05",
+          "evidence": false
+        },
+        {
+          "index": 5,
+          "session_id": "answer_96c743d0_abs_1",
+          "date": "2023/05/20 (Sat) 15:31",
+          "evidence": true
+        },
+        {
+          "index": 6,
+          "session_id": "086777a8",
+          "date": "2023/05/21 (Sun) 01:52",
+          "evidence": false
+        },
+        {
+          "index": 12,
+          "session_id": "ultrachat_157432",
+          "date": "2023/05/22 (Mon) 07:27",
+          "evidence": false
+        },
+        {
+          "index": 13,
+          "session_id": "ultrachat_328896",
+          "date": "2023/05/22 (Mon) 10:52",
+          "evidence": false
+        },
+        {
+          "index": 19,
+          "session_id": "ultrachat_419227",
+          "date": "2023/05/23 (Tue) 11:35",
+          "evidence": false
+        },
+        {
+          "index": 22,
+          "session_id": "ultrachat_514874",
+          "date": "2023/05/23 (Tue) 19:50",
+          "evidence": false
+        },
+        {
+          "index": 27,
+          "session_id": "2523bd72_1",
+          "date": "2023/05/25 (Thu) 03:16",
+          "evidence": false
+        },
+        {
+          "index": 32,
+          "session_id": "answer_96c743d0_abs_2",
+          "date": "2023/05/26 (Fri) 01:16",
+          "evidence": true
+        },
+        {
+          "index": 41,
+          "session_id": "25021ded",
+          "date": "2023/05/29 (Mon) 02:31",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "6aeb4375_abs",
+      "category": "abstention",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/15 (Thu) 13:37",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 3,
+          "session_id": "ae5cc062",
+          "date": "2023/04/22 (Sat) 18:26",
+          "evidence": false
+        },
+        {
+          "index": 9,
+          "session_id": "ultrachat_209842",
+          "date": "2023/04/28 (Fri) 02:02",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "e27891d3_2",
+          "date": "2023/05/06 (Sat) 13:29",
+          "evidence": false
+        },
+        {
+          "index": 18,
+          "session_id": "sharegpt_BJmgxmf_0",
+          "date": "2023/05/10 (Wed) 04:19",
+          "evidence": false
+        },
+        {
+          "index": 21,
+          "session_id": "bf25a889",
+          "date": "2023/05/12 (Fri) 11:37",
+          "evidence": false
+        },
+        {
+          "index": 32,
+          "session_id": "answer_3f9693b7_abs_1",
+          "date": "2023/05/20 (Sat) 08:03",
+          "evidence": true
+        },
+        {
+          "index": 31,
+          "session_id": "ultrachat_281078",
+          "date": "2023/05/20 (Sat) 09:26",
+          "evidence": false
+        },
+        {
+          "index": 34,
+          "session_id": "ultrachat_181672",
+          "date": "2023/05/23 (Tue) 12:39",
+          "evidence": false
+        },
+        {
+          "index": 36,
+          "session_id": "answer_3f9693b7_abs_2",
+          "date": "2023/05/26 (Fri) 13:19",
+          "evidence": true
+        },
+        {
+          "index": 43,
+          "session_id": "9205e608_1",
+          "date": "2023/06/09 (Fri) 17:45",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "031748ae_abs",
+      "category": "abstention",
+      "question_type": "knowledge-update",
+      "question_date": "2023/06/06 (Tue) 08:19",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 0,
+          "session_id": "ultrachat_427235",
+          "date": "2023/04/25 (Tue) 04:07",
+          "evidence": false
+        },
+        {
+          "index": 5,
+          "session_id": "sharegpt_h1aKe7z_0",
+          "date": "2023/04/28 (Fri) 17:09",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "ultrachat_532826",
+          "date": "2023/04/29 (Sat) 17:39",
+          "evidence": false
+        },
+        {
+          "index": 10,
+          "session_id": "1521a6c3_1",
+          "date": "2023/05/02 (Tue) 04:15",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "ultrachat_341706",
+          "date": "2023/05/08 (Mon) 17:23",
+          "evidence": false
+        },
+        {
+          "index": 22,
+          "session_id": "86935301_1",
+          "date": "2023/05/13 (Sat) 16:43",
+          "evidence": false
+        },
+        {
+          "index": 39,
+          "session_id": "answer_8748f791_abs_1",
+          "date": "2023/05/25 (Thu) 19:20",
+          "evidence": true
+        },
+        {
+          "index": 45,
+          "session_id": "7e76059f_2",
+          "date": "2023/05/27 (Sat) 01:49",
+          "evidence": false
+        },
+        {
+          "index": 44,
+          "session_id": "answer_8748f791_abs_2",
+          "date": "2023/05/27 (Sat) 10:13",
+          "evidence": true
+        },
+        {
+          "index": 46,
+          "session_id": "feba9363_1",
+          "date": "2023/05/28 (Sun) 09:21",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "80ec1f4f_abs",
+      "category": "abstention",
+      "question_type": "multi-session",
+      "question_date": "2023/03/03 (Fri) 23:44",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 0,
+          "session_id": "answer_990c8992_abs_2",
+          "date": "2023/03/03 (Fri) 00:09",
+          "evidence": true
+        },
+        {
+          "index": 2,
+          "session_id": "sharegpt_8hnLUEb_29",
+          "date": "2023/03/03 (Fri) 01:22",
+          "evidence": false
+        },
+        {
+          "index": 8,
+          "session_id": "answer_990c8992_abs_3",
+          "date": "2023/03/03 (Fri) 05:32",
+          "evidence": true
+        },
+        {
+          "index": 9,
+          "session_id": "sharegpt_Td9f2NJ_13",
+          "date": "2023/03/03 (Fri) 06:00",
+          "evidence": false
+        },
+        {
+          "index": 12,
+          "session_id": "b304b283_1",
+          "date": "2023/03/03 (Fri) 06:53",
+          "evidence": false
+        },
+        {
+          "index": 15,
+          "session_id": "ultrachat_333386",
+          "date": "2023/03/03 (Fri) 08:44",
+          "evidence": false
+        },
+        {
+          "index": 16,
+          "session_id": "sharegpt_tGox1R4_0",
+          "date": "2023/03/03 (Fri) 09:30",
+          "evidence": false
+        },
+        {
+          "index": 30,
+          "session_id": "b341cf37_2",
+          "date": "2023/03/03 (Fri) 17:42",
+          "evidence": false
+        },
+        {
+          "index": 39,
+          "session_id": "answer_990c8992_abs_1",
+          "date": "2023/03/03 (Fri) 21:35",
+          "evidence": true
+        },
+        {
+          "index": 41,
+          "session_id": "fee8e72a_2",
+          "date": "2023/03/03 (Fri) 22:44",
+          "evidence": false
+        }
+      ]
+    },
+    {
+      "question_id": "88432d0a_abs",
+      "category": "abstention",
+      "question_type": "multi-session",
+      "question_date": "2023/05/30 (Tue) 23:40",
+      "smoke": false,
+      "sessions": [
+        {
+          "index": 2,
+          "session_id": "answer_733e443a_abs_1",
+          "date": "2023/05/20 (Sat) 16:25",
+          "evidence": true
+        },
+        {
+          "index": 4,
+          "session_id": "491d4a75",
+          "date": "2023/05/20 (Sat) 20:17",
+          "evidence": false
+        },
+        {
+          "index": 11,
+          "session_id": "9863a1c8_2",
+          "date": "2023/05/22 (Mon) 01:44",
+          "evidence": false
+        },
+        {
+          "index": 12,
+          "session_id": "answer_733e443a_abs_3",
+          "date": "2023/05/22 (Mon) 10:09",
+          "evidence": true
+        },
+        {
+          "index": 14,
+          "session_id": "ultrachat_50898",
+          "date": "2023/05/22 (Mon) 15:52",
+          "evidence": false
+        },
+        {
+          "index": 20,
+          "session_id": "2108281a_1",
+          "date": "2023/05/25 (Thu) 08:21",
+          "evidence": false
+        },
+        {
+          "index": 25,
+          "session_id": "ultrachat_511727",
+          "date": "2023/05/26 (Fri) 02:25",
+          "evidence": false
+        },
+        {
+          "index": 35,
+          "session_id": "answer_733e443a_abs_2",
+          "date": "2023/05/28 (Sun) 20:13",
+          "evidence": true
+        },
+        {
+          "index": 36,
+          "session_id": "answer_733e443a_abs_4",
+          "date": "2023/05/28 (Sun) 20:26",
+          "evidence": true
+        },
+        {
+          "index": 43,
+          "session_id": "07d33eaa",
+          "date": "2023/05/30 (Tue) 23:33",
+          "evidence": false
+        }
+      ]
+    }
+  ]
+}
