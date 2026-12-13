@@ -206,8 +206,11 @@ async def test_deadlines_settle_and_keep_replayable_history(session, limit):
     model = ScriptedProvider([waiting]) if limit == "model" else ScriptedProvider(
         calls(("a", "read_file", "{}")), reply("handled"))
     with store.exclusive(sid):
+        # The turn deadline includes ledger writes. Allow the stalled tool to start
+        # before the final-answer cutoff so we exercise an unknown execution outcome.
+        timeout = 0.5 if limit == "turn" else 0.02
         status = await Engine(store, model, Stalled(), max_attempts=1,
-                              **{f"{limit}_timeout": 0.02}).run(sid, "read")
+                              **{f"{limit}_timeout": timeout}).run(sid, "read")
     events = store.snapshot(sid)
     if limit == "model":
         assert status == "failed" and payloads(events, "assistant/attempt")[0]["error"]["kind"] == "timeout"
@@ -324,3 +327,31 @@ async def test_resumed_qa_keeps_recorded_budget_dates_and_one_rescue(session):
     assert resumed.requests[0]["tool_choice"]["function"]["name"] == "session_search"
     assert "tools" not in resumed.requests[1]
     assert replay(events)["recorded_requests_checked"] == 4
+
+
+async def test_pending_approval_leaves_time_for_answer_without_dispatch(session):
+    store, sid = session
+    toolkit = FakeTools()
+    pending = asyncio.Event()
+    approvals = []
+
+    class WaitingPolicy:
+        async def authorize(self, name, arguments, risk):
+            approvals.append(arguments)
+            await pending.wait()
+            return True, ""
+
+    model = ScriptedProvider(
+        calls(("one", "write_file", '{"path":"a"}'), ("two", "write_file", '{"path":"b"}')),
+        reply("No changes made."))
+    with store.exclusive(sid):
+        engine = Engine(store, model, toolkit, policy=WaitingPolicy(), turn_timeout=1, tool_timeout=2)
+        assert await engine.run(sid, "write") == "completed"
+    events = store.snapshot(sid)
+    results = payloads(events, "tool/result")
+    assert len(results) == 2 and len(approvals) == 1 and not toolkit.executed
+    assert all(r["started_at"] is None and r["status"] == "timeout" and "did not run" in r["content"]
+               for r in results)
+    assert "tools" not in model.requests[-1]
+    assert payloads(events, "assistant/message")[-1]["message"]["content"] == "No changes made."
+    assert replay(events)["verified"]

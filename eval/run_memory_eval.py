@@ -15,7 +15,7 @@ from friday_agent.memory_time import calendar_date, display_date, timestamp
 from friday_agent.runtime import Runtime
 
 from . import locomo_data, longmemeval_data, score
-from .live_budget import DEFAULT_LEDGER, HARD_LIMIT, BudgetProvider, live_provider, totals
+from .live_budget import DEFAULT_LEDGER, HARD_LIMIT, BudgetProvider, check_live_config, live_provider, totals
 
 
 SEARCH_CALLS = 2
@@ -177,7 +177,7 @@ def plan(histories):
     with TemporaryDirectory(prefix="friday-memory-plan-") as tmp:
         descriptions = []
         for n, history in enumerate(histories):
-            rt = Runtime(Path(tmp) / str(n))
+            rt = Runtime(Path(tmp) / str(n), workspace=Path(tmp) / "workspace")
             descriptions.append(describe(rt, history, import_history(rt, history)))
         return descriptions
 
@@ -279,7 +279,8 @@ async def evaluate(histories, state, output, provider, *, memory_calls=None):
                               "longmemeval": longmemeval_data.SHA256},
               "scoring": "offline-token-overlap-and-exact-UNKNOWN", "histories": []}
     for history in histories:
-        rt = Runtime(state / history.id, provider=provider, observer_provider=provider)
+        rt = Runtime(state / history.id, provider=provider, observer_provider=provider,
+                     workspace=state / "workspaces" / history.id)
         result = {**describe(rt, history, import_history(rt, history)), "results": []}
         report["histories"].append(result)
         try:
@@ -336,7 +337,11 @@ def main():
             parser.error("live evaluation requires --state and --output")
         if not 1 <= args.limit <= HARD_LIMIT or not 1 <= args.memory_calls <= HARD_LIMIT:
             parser.error("call ceilings must be within the shared API call budget")
-    histories = list(load_histories(args.cache))
+        check_live_config(parser)
+    try:
+        histories = list(load_histories(args.cache))
+    except FileNotFoundError as exc:
+        parser.error(f"Missing dataset: {exc.filename}. Populate the pinned evaluation cache or pass --cache.")
     if args.plan:
         print(json.dumps({"selection": SELECTION, "histories": plan(histories)}, indent=2))
         return

@@ -1,7 +1,8 @@
 """Workspace I/O and tool dispatch for a Friday session."""
 
 import asyncio
-from contextlib import asynccontextmanager, contextmanager
+from copy import deepcopy
+from contextlib import ExitStack, asynccontextmanager, contextmanager
 import itertools
 import json
 import os
@@ -10,10 +11,13 @@ import stat
 import sys
 import uuid
 
+from .access import external_path
 from .mcp_client import connect_servers
-from .sandbox import effective_sandbox, normalize_mode
+from .sandbox import SHELL_READY, effective_sandbox, normalize_mode
 
 LIMIT = 64 * 1024
+RANGED_FILE_LIMIT = 8 * 1024 * 1024
+SHELL_LIMIT = 8 * 1024 * 1024
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
 
@@ -30,14 +34,22 @@ def _tool(name, description, properties, required):
     }
 
 
-PATH = {"type": "string", "description": "Relative path in this session workspace"}
+PATH = {"type": "string", "description": "Workspace-relative path. External reads require approval; writes stay in the workspace."}
 SCHEMAS = [
-    _tool("read_file", "Read a UTF-8 text file up to 64 KiB.", {"path": PATH}, ["path"]),
+    _tool("read_file", "Read UTF-8 text. Prefer focused 1-based inclusive line ranges for large files. "
+          "Whole files or returned ranges: up to 64 KiB; ranged source files: up to 8 MiB.",
+          {"path": PATH, "start_line": {"type": "integer", "minimum": 1},
+           "end_line": {"type": "integer", "minimum": 1}}, ["path"]),
     _tool("write_file", "Create or replace a UTF-8 file, creating parent directories.",
           {"path": PATH, "content": {"type": "string"}}, ["path", "content"]),
     _tool("list_dir", "List names in one directory (default .).", {"path": PATH}, []),
-    _tool("run_shell", "Run a Linux shell command in the workspace under this session's write policy.",
+    _tool("run_shell", "Run Bash with pipefail in the workspace. Large results use read_spill. Limit: 8 MiB. "
+          "Restricted shells block chmod and timestamp updates even in the workspace. If package installation "
+          "fails on those operations, report the blocker and give the user the command instead of retrying. "
+          "Sandbox restrictions can hide files. Verify access before claiming a path is missing or a worktree is broken.",
           {"command": {"type": "string", "maxLength": 16384},
+           "read_paths": {"type": "array", "items": {"type": "string"},
+                          "description": "Request approval before execution for external files or directories needed by the command."},
            "timeout_seconds": {"type": "number", "minimum": 0.05, "maximum": 30}}, ["command"]),
 ]
 
@@ -64,12 +76,14 @@ async def _close_supervisor(spawn):
     await process.wait()
 
 
-async def _supervised(command, directory, timeout_seconds, mode, sandbox):
+async def _supervised(command, directory, timeout_seconds, mode, sandbox, grants, links):
     supervisor = Path(__file__).with_name("sandbox.py")
+    path = os.getenv("PATH", os.defpath) if mode == "full-access" else os.defpath
     spawn = asyncio.create_task(asyncio.create_subprocess_exec(
-        sys.executable, "-I", str(supervisor), mode, sandbox, str(directory), command,
-        env={"PATH": os.defpath, "LC_ALL": "C.UTF-8"},
-        pass_fds=(directory,), start_new_session=True, stdin=asyncio.subprocess.PIPE,
+        sys.executable, "-I", str(supervisor), mode, sandbox, str(directory), command, json.dumps(grants),
+        json.dumps(links),
+        env={"PATH": path, "LC_ALL": "C.UTF-8"},
+        pass_fds=(directory, *grants), start_new_session=True, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
     ))
     try:
@@ -78,16 +92,30 @@ async def _supervised(command, directory, timeout_seconds, mode, sandbox):
             output = bytearray()
             while block := await process.stdout.read(8192):
                 output.extend(block)
-                if len(output) > LIMIT:
-                    raise ValueError("Shell output exceeds 64 KiB. Workspace changes may persist.")
+                if len(output) > SHELL_LIMIT + len(SHELL_READY):
+                    prefix = output.removeprefix(SHELL_READY)[:SHELL_LIMIT].decode("utf-8", errors="replace")
+                    raise ValueError("Shell stopped after 8 MiB; partial output only. "
+                                     "Workspace changes may persist.\n" + prefix)
             code = await process.wait()
     finally:
         # The supervisor owns the process tree and also sees EOF on worker exit.
         cleanup = asyncio.create_task(_close_supervisor(spawn))
         await join_cleanup(cleanup)
-    result = output.decode("utf-8", errors="replace")
-    if code:
-        raise ValueError(f"exit {code}: {result}")
+    setup = not output.startswith(SHELL_READY)
+    result = output.removeprefix(SHELL_READY).decode("utf-8", errors="replace")
+    if code or setup:
+        kind = "SANDBOX_START_FAILED" if setup else "COMMAND_FAILED"
+        details = {"kind": kind, "backend": sandbox, "detail": f"exit {code}: {result}"}
+        if not setup and any(msg in result.lower() for msg in (
+                "permission denied", "operation not permitted", "read-only file system")):
+            details["hint"] = "Possible permission denial. Check access before retrying; changes may persist."
+        if not setup and mode != "full-access" and "fatal: not a git repository" in result:
+            details["hint"] = (
+                "Git may lack sandbox read access. This does not prove the repository is missing. "
+                "Check the .git pointer; for an external worktree, request the common .git directory "
+                "(parent of worktrees/) via read_paths before retrying a read-only check."
+            )
+        raise ValueError(json.dumps(details, ensure_ascii=False))
     return result
 
 
@@ -118,9 +146,37 @@ def open_directory(path: Path, *, create=False):
 class WorkspaceTools:
     schemas = SCHEMAS
 
-    def __init__(self, root: Path, *, mode="workspace-write", sandbox="landlock", create=True):
+    def __init__(self, root: Path, *, mode="workspace-write", sandbox="landlock", create=True, access=None):
         self.mode = normalize_mode(mode)
+        self.access = None if self.mode == "full-access" else access
         self.sandbox = effective_sandbox(self.mode, sandbox)
+        long_shell = self.mode == "full-access" or (self.sandbox == "bubblewrap" and self.mode == "workspace-write")
+        self.shell_limit = 300 if long_shell else 30
+        self.shell_default = 120 if long_shell else 10
+        self.schemas = deepcopy(SCHEMAS)
+        shell = next(t["function"] for t in self.schemas if t["function"]["name"] == "run_shell")
+        props = shell["parameters"]["properties"]
+        props["timeout_seconds"]["maximum"] = self.shell_limit
+        if self.sandbox == "bubblewrap" or self.mode == "full-access":
+            shell["description"] = (
+                "Run Bash with pipefail. Use foreground commands; background jobs end with the shell. "
+                "Large results use read_spill. Limit: 8 MiB. Verify access before inferring missing files."
+            )
+        if long_shell:
+            shell["description"] += " For installs like uv sync use timeout_seconds=300."
+        if self.mode == "full-access":
+            del props["read_paths"]
+            for schema in self.schemas:
+                path = schema["function"]["parameters"]["properties"].get("path")
+                if path:
+                    path["description"] = "Absolute, home-relative or workspace-relative path."
+        if self.mode == "workspace-write" and access:
+            props["write_paths"] = {
+                "type": "array", "items": {"type": "string"},
+                "description": "Request one-command write access to existing external directories. "
+                               "Use absolute real paths and supply justification. Never needed inside the workspace.",
+            }
+            props["justification"] = {"type": "string", "description": "Why these directories must be writable."}
         self.root = Path("/", *Path(root).absolute().parts[1:])
         if self.mode != "full-access" and any(
             self.root.is_relative_to(system) or system.is_relative_to(self.root)
@@ -142,23 +198,61 @@ class WorkspaceTools:
     def _directory(self, parts, create=False):
         return open_directory(self.root.joinpath(*parts), create=create)
 
+    def _host_path(self, path):
+        if not isinstance(path, str) or not path or "\0" in path:
+            raise ValueError("expected a non-empty path")
+        return external_path(self.root, path).resolve()
+
+    def _read_path(self, path):
+        if self.mode == "full-access":
+            return self._host_path(path)
+        if self.access and self.access.read and isinstance(path, str) and path:
+            target = external_path(self.root, path).resolve(strict=True)
+            if self.access.readable(target):
+                return target
+        return self.root.joinpath(*self._parts(path))
+
     @contextmanager
-    def _input(self, path):
-        parts = self._parts(path)
-        if not parts:
+    def _input(self, path, limit):
+        source = self._read_path(path)
+        if source == self.root:
             raise ValueError("expected a file path")
-        with self._directory(parts[:-1]) as parent:
-            with os.fdopen(os.open(parts[-1], FILE_FLAGS, dir_fd=parent), "rb") as file:
+        with open_directory(source.parent) as parent:
+            with os.fdopen(os.open(source.name, FILE_FLAGS, dir_fd=parent), "rb") as file:
                 info = os.fstat(file.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > LIMIT:
-                    raise ValueError("expected a single-link regular file of at most 64 KiB")
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
+                    raise ValueError(f"expected a single-link regular file of at most {limit // 1024} KiB")
                 yield file
 
-    def read_file(self, path):
-        with self._input(path) as file:
-            data = file.read(LIMIT + 1)
+    def read_file(self, path, start_line=None, end_line=None):
+        for line in (start_line, end_line):
+            if line is not None and (type(line) is not int or line < 1):
+                raise ValueError("line numbers must be positive integers")
+        if start_line and end_line and end_line < start_line:
+            raise ValueError("end_line must be at least start_line")
+        ranged = start_line is not None or end_line is not None
+        limit = RANGED_FILE_LIMIT if ranged else LIMIT
+        with self._input(path, limit) as file:
+            if not ranged:
+                data = file.read(LIMIT + 1)
+            else:
+                data = bytearray()
+                remaining = limit
+                number = 0
+                while end_line is None or number < end_line:
+                    raw = file.readline(remaining + 1)
+                    if not raw:
+                        break
+                    remaining -= len(raw)
+                    if remaining < 0:
+                        raise ValueError("file exceeds range scan limit")
+                    number += 1
+                    if number >= (start_line or 1):
+                        data.extend(raw)
+                        if len(data) > LIMIT:
+                            break
         if len(data) > LIMIT:
-            raise ValueError("file exceeds 64 KiB")
+            raise ValueError("result exceeds 64 KiB; request fewer lines")
         return data.decode("utf-8")
 
     def write_file(self, path, content):
@@ -169,12 +263,15 @@ class WorkspaceTools:
         data = content.encode("utf-8")
         if len(data) > LIMIT:
             raise ValueError("file exceeds 64 KiB")
-        parts = self._parts(path)
-        if not parts:
+        if self.mode == "full-access":
+            destination = self._host_path(path)
+        else:
+            destination = self.root.joinpath(*self._parts(path))
+        if destination == self.root or not destination.name:
             raise ValueError("expected a file path")
-        with self._directory(parts[:-1], create=True) as parent:
+        with open_directory(destination.parent, create=True) as parent:
             try:
-                mode = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False).st_mode
+                mode = os.stat(destination.name, dir_fd=parent, follow_symlinks=False).st_mode
             except FileNotFoundError:
                 pass
             else:
@@ -187,7 +284,7 @@ class WorkspaceTools:
                     stream.write(data)
                     stream.flush()
                     os.fsync(stream.fileno())
-                os.replace(temp, parts[-1], src_dir_fd=parent, dst_dir_fd=parent)
+                os.replace(temp, destination.name, src_dir_fd=parent, dst_dir_fd=parent)
             finally:
                 try:
                     os.unlink(temp, dir_fd=parent)
@@ -196,28 +293,50 @@ class WorkspaceTools:
         return f"Wrote {len(data)} bytes to {path}"
 
     def list_dir(self, path="."):
-        with self._directory(self._parts(path)) as directory, os.scandir(directory) as entries:
+        with open_directory(self._read_path(path)) as directory, os.scandir(directory) as entries:
             names = [entry.name for entry in itertools.islice(entries, 2049)]
         result = json.dumps(sorted(names), ensure_ascii=False)
         if len(names) > 2048 or len(result.encode()) > LIMIT:
             raise ValueError("directory listing exceeds the output limit")
         return result
 
-    async def run_shell(self, command, timeout_seconds=10):
+    async def run_shell(self, command, timeout_seconds=10, *, grant=None):
         if not isinstance(command, str) or not command.strip() or len(command) > 16384 or "\0" in command:
             raise ValueError("expected a command of up to 16384 characters")
-        if type(timeout_seconds) not in (float, int) or not 0.05 <= timeout_seconds <= 30:
-            raise ValueError("timeout_seconds must be between 0.05 and 30")
-        with self._directory(()) as directory:
-            return await _supervised(command, directory, timeout_seconds, self.mode, self.sandbox)
+        if type(timeout_seconds) not in (float, int) or not 0.05 <= timeout_seconds <= self.shell_limit:
+            raise ValueError(f"timeout_seconds must be between 0.05 and {self.shell_limit}")
+        with self._directory(()) as directory, ExitStack() as stack:
+            # Pin every external target without following replacement symlinks.
+            grants = {}
+            targets = self.access.read | self.access.executables if self.access else {}
+            writes = grant.writes if grant else {}
+            if writes and self.mode != "workspace-write":
+                raise ValueError("External writes require workspace-write mode.")
+            for path, info in (targets | writes).items():
+                with open_directory(path.parent) as parent:
+                    fd = os.open(path.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+                stack.callback(os.close, fd)
+                executable = path in self.access.executables
+                if not os.path.samestat(os.fstat(fd), info):
+                    raise ValueError("External target changed; request approval again.")
+                kind = "write" if path in writes else "execute" if executable else "read"
+                grants[fd] = (str(path), kind)
+            links = grant.links if grant and self.sandbox == "bubblewrap" else {}
+            return await _supervised(command, directory, timeout_seconds, self.mode, self.sandbox, grants, links)
 
-    async def execute(self, name: str, arguments: str) -> tuple[str, str]:
+    async def execute(self, name: str, arguments: str, *, grant=None) -> tuple[str, str]:
         try:
             params = json.loads(arguments)
             if not isinstance(params, dict):
                 raise ValueError("arguments must be a JSON object")
             if name == "run_shell":
-                return "completed", await self.run_shell(**params)
+                params.pop("read_paths", None)  # Host policy has already reviewed these paths.
+                requested = params.pop("write_paths", [])
+                params.pop("justification", None)
+                if requested and not (grant and grant.writes) and self.mode != "full-access":
+                    return "denied", "WRITE_GRANT_REQUIRED: Command did not run."
+                params.setdefault("timeout_seconds", self.shell_default)
+                return "completed", await self.run_shell(**params, grant=grant)
             if name not in {"read_file", "write_file", "list_dir"}:
                 raise ValueError("unknown tool")
             return "completed", getattr(self, name)(**params)
@@ -236,6 +355,21 @@ _HISTORY_ARGUMENTS = {
 }
 
 
+def validate_workspace(root, data, mode, sid=None):
+    if mode == "full-access":
+        return
+    if data.is_relative_to(root) or any(
+        root.is_relative_to(data / private) for private in ("spills", "skills", "sessions.sqlite3.locks")
+    ):
+        raise ValueError(
+            f"A restricted workspace cannot expose Friday's private data directory ({data}). "
+            f"Choose a separate workspace or move the data outside {root} and update FRIDAY_DATA_DIR."
+        )
+    legacy = data / "workspaces"
+    if root.is_relative_to(legacy) and (sid is None or root != legacy / sid):
+        raise ValueError("A restricted workspace cannot expose another session's workspace.")
+
+
 class AgentTools:
     def __init__(self, workspace: WorkspaceTools | Path, *, runtime=None, sid=None,
                  memory_qa=False, question_date=None, history_cutoff=None, mode=None, sandbox=None):
@@ -245,17 +379,9 @@ class AgentTools:
             workspace = WorkspaceTools(workspace, mode=mode or "workspace-write", sandbox=sandbox or "landlock")
         elif mode is not None or sandbox is not None:
             workspace = WorkspaceTools(workspace.root, mode=mode or workspace.mode,
-                                       sandbox=sandbox or workspace.sandbox, create=False)
-        if runtime is not None and workspace.mode != "full-access":
-            data = runtime.root
-            if data.is_relative_to(workspace.root) or any(
-                workspace.root.is_relative_to(data / private) for private in ("spills", "skills", "sessions.sqlite3.locks")
-            ):
-                raise ValueError("A restricted workspace cannot expose Friday's private data directory.")
-            managed_root = data / "workspaces"
-            if (workspace.root.is_relative_to(managed_root)
-                    and (sid is None or workspace.root != managed_root / sid)):
-                raise ValueError("A restricted workspace cannot expose another session's workspace.")
+                                       sandbox=sandbox or workspace.sandbox, create=False, access=workspace.access)
+        if runtime is not None:
+            validate_workspace(workspace.root, runtime.root, workspace.mode, sid)
         self.workspace = workspace
         self.runtime = runtime
         self.sid = sid
@@ -274,7 +400,10 @@ class AgentTools:
         self.skill_catalog = self.skills.catalog
         self._local_schemas = [
             *workspace.schemas,
-            _tool("load_skill", "Read the full SKILL.md for a matching task. Available skills:\n"
+            _tool("load_skill", "Read the full SKILL.md for a matching task. For requested workspace installs, "
+                  "use .friday/skills/<name>/SKILL.md or .friday/skills/@<owner>/<name>/SKILL.md, "
+                  "not ./skills or the private data directory. Check YAML name and description. "
+                  "The catalog refreshes next turn. Available skills:\n"
                   + self.skill_catalog, {"name": {"type": "string", "enum": list(self.skills.metadata)}},
                   ["name"]),
         ]
@@ -332,6 +461,8 @@ class AgentTools:
     async def execute_call(self, name, arguments, *, call, turn, step):
         if self.risk(name) == "blocked":
             return "error", "Tool is outside this session's permissions."
+        if name == "run_shell":
+            return await self.workspace.execute(name, arguments, grant=call.get("shell_grant"))
         if name != "spawn_subagent" or self.runtime is None:
             return await self.execute(name, arguments)
         try:

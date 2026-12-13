@@ -8,6 +8,7 @@ import re
 import shlex
 from typing import Literal, get_args
 
+from .access import ShellGrant
 from .sandbox import PermissionMode as PermissionMode, normalize_mode
 
 ApprovalPolicy = Literal["ask", "never"]
@@ -27,7 +28,11 @@ _REMOVE = re.compile(_COMMAND_START + r"rm[ \t]+([^\n;|&)]+)")
 _REMOTE_SCRIPT = re.compile(_COMMAND_START + r"(?:curl|wget)\b[^\n|]*\|\s*"
                             r"(?:[^\s;|&()]+/)?(?:bash|sh|zsh|python[\d.]*)\b")
 _RECURSIVE_PIPE = re.compile(r"(?P<fn>:|[A-Za-z_]\w*)\s*\(\s*\)\s*\{\s*(?P=fn)\s*\|\s*(?P=fn)\s*&")
-_EXTERNAL_REDIRECT = re.compile(r"(?:>>?|<>)[ \t]*['\"]?(?:/(?!dev/null(?:[\s'\"]|$))|\.\.(?:/|$))")
+_EXTERNAL_WRITE_REASON = "This command requests a write outside the workspace."
+_EXTERNAL_REDIRECT = re.compile(
+    r"""(?:>>?|<>)[ \t]*(?!(?:/dev/null|'/dev/null'|"/dev/null")(?=$|[\s;|&()<>]))"""
+    r"""['"]?(?:/|\.\.(?:/|$))"""
+)
 _CREDENTIAL_FILE = (
     r"(?:\.env(?:\.(?!(?:example|sample|template)\b)[\w.-]+)?|id_(?:rsa|dsa|ecdsa|ed25519)|"
     r"\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.aws/credentials|\.docker/config\.json|"
@@ -89,7 +94,7 @@ def is_dangerous_command(command: str) -> str | None:
     if _REMOTE_SCRIPT.search(command):
         return "This command pipes a remote download into an interpreter."
     if _EXTERNAL_REDIRECT.search(command):
-        return "This command requests a write outside the workspace."
+        return _EXTERNAL_WRITE_REASON
     return None
 
 
@@ -103,27 +108,37 @@ def _object(arguments):
 
 class Policy:
     def __init__(self, mode: PermissionMode = "workspace-write", approval: ApprovalPolicy = "ask",
-                 handler: ApprovalHandler | None = None):
+                 handler: ApprovalHandler | None = None, *, access=None):
         self.mode = normalize_mode(mode)
         if approval not in get_args(ApprovalPolicy):
             raise ValueError("Expected ask or never for approvals.")
         self.approval = approval
         self.handler = handler
+        self.access = access
 
-    async def authorize(self, name: str, arguments: str | dict, risk: str) -> tuple[bool, str]:
+    async def authorize(self, name: str, arguments: str | dict, risk: str) -> tuple[bool, str | ShellGrant]:
         if risk == "blocked":
             return False, "Tool is outside this session's permissions."
+        # Tool allowlists still apply. Mode entry, not each call, is the consent boundary.
+        if self.mode == "full-access":
+            return True, ""
         if (self.mode == "read-only" and risk not in {"read_only", "delegation"}
                 and not (name == "run_shell" and risk == "approval")):
             return False, "This session is read-only."
 
         reason = None
         if name == "run_shell":
-            if risk == "external_write" and self.mode != "full-access":
+            if risk == "external_write":
                 return False, "This session requires a confined shell."
-            command = _object(arguments).get("command")
+            args = _object(arguments)
+            if args.get("write_paths") and (self.mode != "workspace-write" or not self.access):
+                return False, "Write grants require a workspace-write session with host approval."
+            command = args.get("command")
             if isinstance(command, str):
                 reason = is_dangerous_command(command)
+                # The one-shot prompt already shows the full command and resolved destinations.
+                if args.get("write_paths") and reason == _EXTERNAL_WRITE_REASON:
+                    reason = None
         elif name == "read_file":
             path = _object(arguments).get("path")
             if isinstance(path, str) and _CREDENTIAL_PATH.search(path):
@@ -137,8 +152,15 @@ class Policy:
         elif risk in {"approval", "external_write"}:
             reason = "This tool can change state outside the workspace."
 
-        if reason is None:
-            return True, ""
+        if reason is not None:
+            approved, reason = await self.confirm(name, arguments, reason)
+            if not approved:
+                return False, reason
+        if self.access and name in ("read_file", "list_dir", "run_shell"):
+            return await self.access.authorize(name, _object(arguments), self.confirm)
+        return True, ""
+
+    async def confirm(self, name, arguments, reason):
         if self.approval == "never" or self.handler is None:
             return False, reason + " Human confirmation is unavailable."
         approved = self.handler(name, arguments, reason)

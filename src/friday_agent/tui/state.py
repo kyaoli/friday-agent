@@ -111,7 +111,10 @@ class Transcript:
             self.draft = ""
             self.activity = data["status"].capitalize()
             if data["status"] != "completed":
-                self.append(Block("note", "Turn ended", self.activity, seq=seq))
+                message = self.activity
+                if data["status"] == "timeout":
+                    message = "Turn time limit reached. Check /trace for unfinished actions, then /continue to resume."
+                self.append(Block("note", "Turn ended", message, seq=seq))
         elif kind in ("mcp/discovery", "compaction/micro", "compaction/summary", "cron/notification"):
             self.append(Block("note", kind, str(data.get("status") or data.get("trigger") or ""), seq=seq))
 

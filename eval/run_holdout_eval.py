@@ -22,7 +22,7 @@ from .holdout_meter import HoldoutBudget, Meter, ZONE
 from .holdout_qa import answer
 from .longmemeval_judge import judge
 from .holdout_snapshots import prepare
-from .live_budget import live_provider
+from .live_budget import check_live_config, live_provider
 
 SOURCE = Path(".friday/route2-holdout/run")
 PRIVATE = Path(".friday/v2-holdout-reuse")
@@ -75,7 +75,7 @@ async def run_question(dataset, history_id, pick, question, root, build, budget)
         if (state / "session.json").exists():
             raise RuntimeError(f"Inspect the existing QA journal before restarting {phase}")
         meter = Meter(live_provider(), budget, phase + "/qa")
-        rt = Runtime(root / "route2", provider=meter, model=PROTOCOL["model"])
+        rt = Runtime(root / "route2", provider=meter, model=PROTOCOL["model"], workspace=state / "workspace")
         rt.observe_at_end = False
         try:
             sid = rt.store.create_session(history_cutoff=cutoff)["id"]
@@ -233,6 +233,8 @@ def main():
     parser.add_argument("--allow-peak", action="store_true",
                         help="Allow explicitly authorized dispatch outside the locked midday window at current rates.")
     args = parser.parse_args()
+    if args.action == "run":
+        check_live_config(parser)
     os.umask(0o077)
     os.environ.update(FRIDAY_OBSERVER="0", FRIDAY_MCP_CONFIG="", PYTHON_DOTENV_DISABLED="1")
     PRIVATE.mkdir(mode=0o700, parents=True, exist_ok=True)

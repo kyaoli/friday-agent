@@ -1,18 +1,21 @@
 """Own the terminal application, one foreground operation and its approval focus."""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from time import monotonic
 
 from prompt_toolkit.history import FileHistory
 
-from ..cli import MODES
+from ..cli import FULL_ACCESS_PROMPT, MODES
 from ..projections import stats
 from ..replay import read_session_events
+from ..runtime import ConfigurationError
+from ..sandbox import effective_sandbox
 from . import commands, theme
 from .layout import build
+from .sessions import name_session, sessions
 from .state import Block, Transcript
 
 
@@ -47,8 +50,10 @@ class TuiController:
         self.approval = None
         self.approval_lock = asyncio.Lock()
         self.generation = 0
-        self.session_ids = []
+        self.sessions = {}
+        self.title_tasks = set()
         self.header = True
+        self.select_text = False
         self.expanded = False
         self.scroll = None
         self.modal_scroll = 0
@@ -59,6 +64,19 @@ class TuiController:
     @property
     def effective_mode(self):
         return "read-only" if self.child else self.mode
+
+    @property
+    def sandbox_label(self):
+        if self.child:
+            return "no shell"
+        try:
+            return effective_sandbox(self.mode, self.rt.sandbox_for(self.mode))
+        except ConfigurationError:
+            return "unavailable"
+
+    @property
+    def approval_label(self):
+        return "off" if self.effective_mode == "full-access" else self.rt.policy.approval
 
     def notice(self, message):
         self.feedback = message
@@ -80,18 +98,23 @@ class TuiController:
         self.palette = theme.resolve(choice)
         self.notice("Theme → " + choice)
 
-    def set_mode(self, value):
+    async def set_mode(self, value):
         if self.child:
             self.notice("Child session · read-only")
-        else:
-            self.mode = value
-            self.notice("Mode → " + value)
+            return
+        if value == "full-access" and self.mode != value:
+            if not await self.confirm(*FULL_ACCESS_PROMPT):
+                self.notice("Mode unchanged")
+                return
+        self.mode = value
+        self.notice("Mode → " + value)
 
     def cycle_mode(self):
         if self.task:
             self.notice("Mode is locked while busy")
         else:
-            self.set_mode(MODES[(MODES.index(self.mode) + 1) % len(MODES)])
+            value = MODES[(MODES.index(self.mode) + 1) % len(MODES)]
+            self.start_operation("/mode", self.set_mode(value))
 
     def invalidate(self):
         if self.application:
@@ -105,15 +128,27 @@ class TuiController:
         events = read_session_events(self.rt.store.path, sid)
         return events, stats(events)
 
+    async def load_sessions(self):
+        self.sessions = await asyncio.to_thread(sessions, self.rt.store)
+        return self.sessions.values()
+
+    async def name(self, sid):
+        title = await name_session(self.rt, sid)
+        if title:
+            self.sessions[sid] = replace(self.sessions[sid], title=title)
+            self.invalidate()
+
     async def select(self, sid):
         generation = self.generation = self.generation + 1
         events, totals = await asyncio.to_thread(self.snapshot, sid)
+        await self.load_sessions()
         if generation != self.generation:
             return
         self.child = self.rt.store.memory_mode(sid) == "read_only"
-        self.session_ids = [s["id"] for s in self.rt.store.list_sessions()]
         self.state = Transcript(sid)
         self.state.reconcile(events)
+        if warning := self.rt.workspace_warning(sid, events):
+            self.state.append(Block("note", "Workspace changed", warning))
         self.totals = totals
         self.scroll = None
         self.invalidate()
@@ -121,6 +156,8 @@ class TuiController:
     async def refresh(self):
         generation = self.generation
         events, totals = await asyncio.to_thread(self.snapshot, self.state.sid)
+        if not self.sessions[self.state.sid].title:
+            await self.load_sessions()
         if generation == self.generation:
             self.state.reconcile(events)
             self.state.draft = ""
@@ -166,12 +203,17 @@ class TuiController:
             self.state.feed(frame)
             self.invalidate()
 
+        had_title = bool(self.sessions[self.state.sid].title)
         self.operation = "Turn"
         self.state.activity = "Thinking"
         try:
-            await self.rt.run_turn(self.state.sid, prompt, mode=self.effective_mode, emit=emit)
+            status = await self.rt.run_turn(self.state.sid, prompt, mode=self.effective_mode, emit=emit)
         finally:
             await self.refresh()
+        if status == "completed" and not had_title:
+            task = asyncio.create_task(self.name(self.state.sid))
+            self.title_tasks.add(task)
+            task.add_done_callback(self.title_tasks.discard)
 
     def submit(self):
         if self.task or self.closing:
@@ -180,9 +222,12 @@ class TuiController:
         if not line:
             return
         self.editor.buffer.reset(append_to_history=not line.startswith("/"))
+        self.start_operation(line.split()[0] if line.startswith("/") else "Turn", self.perform(line))
+
+    def start_operation(self, name, operation):
         self.started = monotonic()
-        self.operation = line.split()[0] if line.startswith("/") else "Turn"
-        self.task = asyncio.create_task(self.perform(line))
+        self.operation = name
+        self.task = asyncio.create_task(operation)
         self.task.add_done_callback(self.finished)
         self.tick(self.task)
         self.invalidate()
@@ -235,5 +280,6 @@ class TuiController:
             if task:
                 self.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+            await asyncio.gather(*self.title_tasks)
         return 0
 

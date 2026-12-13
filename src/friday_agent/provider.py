@@ -202,16 +202,16 @@ class Attempt:
         return {"attempt": number, "timing": timing, "usage": self.usage, "stream": self.stream}
 
 
-async def complete_json(provider, system: str, state: dict) -> dict:
+async def complete_json(provider, system: str, state: dict, *, max_tokens=4096, attempts=3) -> dict:
     request = {
         "model": provider.model, "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": json.dumps(state, ensure_ascii=False, allow_nan=False)}],
-        "stream": True, "stream_options": {"include_usage": True}, "max_tokens": 4096,
+        "stream": True, "stream_options": {"include_usage": True}, "max_tokens": max_tokens,
     }
     if hasattr(provider, "direct_answer_options"):
         request.update(provider.direct_answer_options())
-    for attempt_number in range(1, 4):
+    for attempt_number in range(1, attempts + 1):
         attempt = Attempt()
         try:
             async with asyncio.timeout(45), aclosing(provider.stream(request)) as chunks:
@@ -221,7 +221,7 @@ async def complete_json(provider, system: str, state: dict) -> dict:
         except Exception as exc:
             if isinstance(exc, StreamFailure) and exc.kind == "length":
                 raise
-            if attempt_number == 3 or not classify_error(exc)["retryable"]:
+            if attempt_number == attempts or not classify_error(exc)["retryable"]:
                 raise
             await asyncio.sleep(0.25 * 2 ** (attempt_number - 1))
             continue

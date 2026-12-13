@@ -14,7 +14,7 @@ CONTEXT_VERSION = 5
 SUMMARY_VERSION = 3
 MICRO_VERSION = 2
 DEFAULT_COMPACT_TOKENS = 24000
-DEFAULT_SPILL_CHARS = 8192
+DEFAULT_SPILL_CHARS = 16384
 MAX_TURN_CONTEXT_CHARS = 5500
 MAX_EVIDENCE_CONTEXT_CHARS = 10000  # Read-only replay of version 3.
 SYSTEM_STATIC = (
@@ -29,6 +29,7 @@ SYSTEM_STATIC = (
 )
 _OBSERVATIONS = re.compile(r"\n<observational-memory>\n.*?\n</observational-memory>", re.S)
 _AGENTS_MD = re.compile(r"\n<agents-md>\n.*?\n</agents-md>", re.S)
+_RULES_BLOCK = re.compile(r"^\n<(standing-rules|agents-md)>\n.*?\n</\1>", re.S)
 # Recognize the exact built-in prompts from layouts 1 and 2 when replaying a checkpoint.
 _HISTORICAL_SYSTEM_HASHES = {
     "56623138368c475b2086e05948b23b38d18a1e1e487c0cb81601f64ff288a4ef",
@@ -157,6 +158,14 @@ def derive_messages(events: Sequence[SessionEvent], *, legacy: bool = False, his
             messages[0]["content"] = _checkpoint_prefix(checkpoint, messages[0]["content"])
         content = json.dumps(summary["data"]["summary"], ensure_ascii=False, separators=(",", ":"))
         messages.append({"role": "user", "content": "<conversation_summary>\n" + content + "\n</conversation_summary>"})
+    # Only the standing rules change across workspaces. Replay never reads live files;
+    # an empty snapshot explicitly clears the previous project's rules.
+    rules = next((e["data"]["standing_rules"] for e in reversed(events)
+                  if e["type"] == "turn/start" and "standing_rules" in e["data"]), None)
+    if rules is not None and messages and messages[0]["role"] == "system":
+        header, end, suffix = messages[0]["content"].partition("\n</SYSTEM_STATIC>")
+        if end:
+            messages[0]["content"] = header + end + ("\n" + rules if rules else "") + _RULES_BLOCK.sub("", suffix)
     folded = {seq for e in events if e["type"] == "compaction/micro" for seq in e["data"]["result_seqs"]}
     for event in events:
         if event["type"] == "system/message" or event["seq"] <= through:

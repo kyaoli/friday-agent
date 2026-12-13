@@ -260,20 +260,50 @@ async def test_cancel_mid_tool_persists_unknown_outcome_without_automatic_reexec
         assert model.requests[1]["messages"][-1]["tool_call_id"] == "a"
 
 
-async def test_step_limit_can_resume_after_model_visible_tool_error(workspace):
+async def test_default_budget_reserves_answer_after_twenty_tool_steps(workspace):
+    from friday_agent.replay import replay
+
+    store, sid, tools = workspace
+    calls = [[chunk({"tool_calls": [tool(0, call_id=str(i), name="list_dir", arguments="{}")]},
+                    finish="tool_calls")] for i in range(20)]
+    model = ScriptedProvider(*calls, reply("No entries found."))
+    with store.exclusive(sid):
+        assert await Engine(store, model, tools).run(sid, "inspect") == "completed"
+    events = store.events(sid)
+    assert len(payloads(events, "tool/result")) == 20
+    assert all("tools" in request for request in model.requests[:-1])
+    for remaining, request in zip((3, 2, 1), model.requests[-4:-1]):
+        assert f"{remaining} tool-enabled" in request["messages"][-1]["content"]
+    final = model.requests[-1]
+    assert "tools" not in final and "tool_choice" not in final
+    assert final["messages"][-1]["tool_call_id"] == "19"
+    assert "budget is exhausted" in final["messages"][-1]["content"]
+    assert [event["type"] for event in events[-3:]] == ["assistant/message", "step/end", "turn/end"]
+    assert events[-3]["data"]["message"]["content"] == "No entries found."
+    assert [r["request"] for r in replay(events)["requests"]] == model.requests
+
+
+async def test_final_answer_sees_tool_error_and_legacy_step_limit_can_resume(workspace):
     store, sid, tools = workspace
     model = ScriptedProvider([
         chunk({"tool_calls": [tool(0, call_id="a", name="read_file", arguments="invalid-json")]},
               finish="tool_calls")
-    ], reply("fixed"))
-    engine = Engine(store, model, tools, max_steps=1)
+    ], reply("Could not read the file."), reply("resumed"))
+    engine = Engine(store, model, tools, max_steps=2)
     with store.exclusive(sid):
         with pytest.raises(ValueError):
             await engine.run(sid, "  ")
-        assert await engine.run(sid, "x") == "step_limit"
-        assert await engine.run(sid, None) == "completed"
+        assert await engine.run(sid, "x") == "completed"
+        # Existing ledgers can still end at a tool result under the old cap.
+        legacy = store.create_session()["id"]
+        records = [(e["type"], e["data"]) for e in store.events(sid) if e["data"].get("step", 1) == 1
+                   and e["type"] != "turn/end"]
+    with store.exclusive(legacy):
+        store.append_many(legacy, [*records, ("turn/end", {"turn": 1, "status": "step_limit"})])
+        assert await engine.run(legacy, None) == "completed"
     assert payloads(store.events(sid), "tool/result")[0]["status"] == "error"
-    assert model.requests[1]["messages"][-1]["role"] == "tool"
+    assert "tools" not in model.requests[1]
+    assert model.requests[2]["messages"][-1]["role"] == "tool"
 
 
 async def test_auth_error_does_not_retry_or_disclose_provider_exception(workspace):

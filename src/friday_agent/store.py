@@ -46,6 +46,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_titles (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id),
+    title TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
     session_id TEXT NOT NULL REFERENCES sessions(id),
     seq INTEGER NOT NULL CHECK(seq >= 1),
@@ -135,6 +139,50 @@ class Store:
             return [dict(row) for row in conn.execute(
                 "SELECT id, created_at FROM sessions ORDER BY created_at DESC, id"
             )]
+
+    def session_previews(self):
+        """Read only the opening prompt for each session, in list order."""
+        with closing(self._connect()) as conn:
+            return conn.execute("""
+                SELECT id, created_at, title, EXISTS (
+                    SELECT 1 FROM events WHERE session_id = sessions.id AND type = 'turn/end'
+                        AND json_extract(data, '$.status') = 'completed'
+                ) AS completed, (
+                    SELECT substr(json_extract(data, '$.content'), 1, 256)
+                    FROM events WHERE session_id = sessions.id AND type = 'user/message'
+                        AND json_extract(data, '$.source') IS NOT 'host'
+                    ORDER BY seq LIMIT 1
+                ) AS prompt
+                FROM sessions LEFT JOIN session_titles ON session_titles.session_id = sessions.id
+                ORDER BY created_at DESC, id
+            """).fetchall()
+
+    def first_exchange(self, sid):
+        """A continued turn uses the preceding user input, not tool or host messages."""
+        with closing(self._connect()) as conn:
+            ends = conn.execute("""
+                SELECT seq FROM events WHERE session_id=? AND type='turn/end'
+                    AND json_extract(data,'$.status')='completed' ORDER BY seq LIMIT 2
+            """, (sid,)).fetchall()
+            if len(ends) != 1:
+                return None
+            params = (sid, ends[0]["seq"])
+            question = conn.execute("""
+                SELECT substr(json_extract(data,'$.content'),1,1200) FROM events
+                WHERE session_id=? AND seq<? AND type='user/message'
+                    AND json_extract(data,'$.source') IS NOT 'host' ORDER BY seq DESC LIMIT 1
+            """, params).fetchone()
+            answer = conn.execute("""
+                SELECT substr(json_extract(data,'$.message.content'),1,1200) FROM events
+                WHERE session_id=? AND seq<? AND type='assistant/message' ORDER BY seq DESC LIMIT 1
+            """, params).fetchone()
+            if question and answer:
+                return {"question": question[0], "answer": answer[0]}
+
+    def save_title(self, sid, title):
+        with closing(self._connect()) as conn, conn:
+            conn.execute("INSERT INTO session_titles VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING",
+                         (sid, title))
 
     @contextmanager
     def exclusive(self, sid: str) -> Iterator[None]:

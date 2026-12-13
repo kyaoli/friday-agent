@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+import os
 import re
 import sqlite3
 import time
@@ -10,6 +11,13 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from .store import BusyError
+from .tools import open_directory
+
+
+def _directory_id(path):
+    with open_directory(path) as fd:
+        info = os.fstat(fd)
+    return f"{info.st_dev}:{info.st_ino}"
 
 
 def _field(source, low, high):
@@ -64,9 +72,17 @@ class Scheduler:
         self.runtime = runtime
         self.path = runtime.root / "scheduler.sqlite3"
         with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS cron_jobs (
                 id TEXT PRIMARY KEY, session_id TEXT NOT NULL, prompt TEXT NOT NULL,
-                cron TEXT, next_due REAL, last_status TEXT, last_due REAL)""")
+                cron TEXT, next_due REAL, last_status TEXT, last_due REAL,
+                workspace TEXT, directory_id TEXT, mode TEXT)""")
+            if not any(row["name"] == "workspace" for row in db.execute("PRAGMA table_info(cron_jobs)")):
+                # A pre-migration job has no reliable workspace or permission ceiling.
+                db.execute("ALTER TABLE cron_jobs ADD COLUMN workspace TEXT")
+                db.execute("ALTER TABLE cron_jobs ADD COLUMN directory_id TEXT")
+                db.execute("ALTER TABLE cron_jobs ADD COLUMN mode TEXT")
+            db.commit()
 
     def _connect(self):
         db = sqlite3.connect(self.path, isolation_level=None, timeout=10)
@@ -81,14 +97,23 @@ class Scheduler:
         self.runtime.store.events(sid)
         now = time.time()
         due = next_cron(cron, now) if cron is not None else now + delay
+        self.runtime.prepare_workspace()
+        root = self.runtime.workspace
+        mode = "read-only" if self.runtime.policy.mode == "read-only" else "workspace-write"
         job = uuid4().hex
         with closing(self._connect()) as db:
-            db.execute("INSERT INTO cron_jobs VALUES (?,?,?,?,?,NULL,NULL)", (job, sid, prompt, cron, due))
+            db.execute("""INSERT INTO cron_jobs
+                          (id,session_id,prompt,cron,next_due,workspace,directory_id,mode) VALUES (?,?,?,?,?,?,?,?)""",
+                       (job, sid, prompt, cron, due, str(root), _directory_id(root), mode))
         return job
 
     def list(self):
         with closing(self._connect()) as db:
-            return [dict(r) for r in db.execute("SELECT * FROM cron_jobs ORDER BY next_due,id")]
+            jobs = [dict(r) for r in db.execute("SELECT * FROM cron_jobs ORDER BY next_due,id")]
+        for job in jobs:
+            if job["workspace"] is None and job["next_due"] is not None:
+                job["blocked_reason"] = "Unbound: delete and re-add in the intended workspace"
+        return jobs
 
     def delete(self, job):
         with closing(self._connect()) as db:
@@ -97,8 +122,8 @@ class Scheduler:
     def _take(self, now):
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")
-            job = db.execute("SELECT * FROM cron_jobs WHERE next_due<=? ORDER BY next_due,id LIMIT 1",
-                             (now,)).fetchone()
+            job = db.execute("""SELECT * FROM cron_jobs WHERE workspace=? AND next_due<=?
+                                ORDER BY next_due,id LIMIT 1""", (str(self.runtime.workspace), now)).fetchone()
             if job:
                 following = next_cron(job["cron"], now) if job["cron"] else None
                 db.execute("UPDATE cron_jobs SET last_due=next_due,next_due=?,last_status='dispatched' WHERE id=?",
@@ -111,8 +136,19 @@ class Scheduler:
         count = 0
         while job := self._take(now):
             try:
+                same_directory = _directory_id(self.runtime.workspace) == job["directory_id"]
+            except OSError:
+                same_directory = False
+            if not same_directory:
+                with closing(self._connect()) as db:
+                    db.execute("""UPDATE cron_jobs SET next_due=NULL,
+                                  last_status='Workspace replaced or unavailable: delete and re-add'
+                                  WHERE id=? AND last_due=?""", (job["id"], job["next_due"]))
+                continue
+            try:
+                mode = "read-only" if self.runtime.policy.mode == "read-only" else job["mode"]
                 status = await self.runtime.run_turn(job["session_id"], job["prompt"],
-                                                     mode="workspace-write", approval="never")
+                                                     mode=mode, approval="never")
             except BusyError:
                 with closing(self._connect()) as db:
                     db.execute("UPDATE cron_jobs SET next_due=?,last_status='busy' WHERE id=? AND last_due=?",

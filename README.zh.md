@@ -2,46 +2,168 @@
 
 [English](README.md) · 简体中文
 
-Friday 是一个在 Linux 终端里工作的个人 AI 助手。你可以让它读代码、运行命令、修改文件，也可以随时退出，回来后接着上次的任务继续。会话和工具记录保存在本机，推理使用你指定的 OpenAI 兼容接口。
+Friday 是一个 Linux 终端助手，能读代码、跑测试、修改文件。任务中断后，你可以检查哪些命令已经运行，接着完成任务，或离线核对当时发给模型的请求。会话和工具记录保存在本机，模型请求发往你指定的 OpenAI 兼容接口。
 
-## 从只读浏览开始
+![Friday 在 Bubblewrap 只读沙箱中读取两个文件并运行测试](assets/terminal.png)
 
-需要 Python 3.11+、uv，以及支持 Landlock ABI 3 或更高版本的 Linux 内核。
+*截图来自实际运行的 TUI。模型回复由离线脚本提供，文件读取和命令执行使用真实的本地工具。*
+
+<details>
+<summary>继续看同一段会话：外部读取审批、搜索和离线回放</summary>
+
+读取项目外的参考文件前，Friday 会显示路径并征求同意。
+
+![核对工作区外的路径，决定是否授予读取权限](assets/approval.png)
+
+输入 `/resume temp`，按标题找回这段会话。
+
+![补全菜单中的匹配会话](assets/search.png)
+
+`/replay` 离线核对了 6 次模型请求和 4 个工具结果。
+
+![离线回放结果 verified 为 True](assets/replay.png)
+
+</details>
+
+## 快速开始
+
+在仓库根目录运行以下命令。需要 Python 3.11+、uv，以及支持 Landlock ABI 3 或更高版本的 Linux 内核。没有 API 密钥也可以直接运行[离线测试](#离线测试)。
+
+**从旧版迁移？请先退出 Friday。** 如果 `~/.friday` 尚不存在，将原私有数据目录移到这里，把 Friday 配置移到 `~/.friday/.env`，并设置 `FRIDAY_DATA_DIR=~/.friday`。若新旧目录都已存在，先分别备份，再决定使用哪一份。
 
 ```bash
 uv sync --locked
-cp .env.example .env
+mkdir -p -m 700 ~/.friday
+cp -n .env.example ~/.friday/.env
+chmod 600 ~/.friday/.env
 ```
 
-在 `.env` 中填入 `FRIDAY_API_KEY`。如果使用其他服务商，同时修改 `FRIDAY_BASE_URL` 和 `FRIDAY_MODEL`，选择支持工具调用的 Chat Completions 模型。
+在 `~/.friday/.env` 中填入 `FRIDAY_API_KEY`。切换服务商时，修改 `FRIDAY_BASE_URL` 和 `FRIDAY_MODEL`，选择支持工具调用的 Chat Completions 模型。仅当用户目录的配置不存在时，Friday 才读取启动目录的 `.env`。同名环境变量优先。
 
 ```bash
 uv run friday --workspace . --mode read-only
 ```
 
-试着问：「从终端输入一条消息到模型返回结果，经过了哪些函数？请标出文件路径。」输入 `/` 可以筛选命令，输入 `/trace` 查看它实际读了哪些文件。
+试着问：**「从终端输入一条消息到发出模型请求，经过了哪些函数？请标出文件路径。」** 按 **Ctrl+O** 展开工具参数和输出，核对实际读取的文件。输入 `/trace` 查看步骤和工具状态，输入 `/` 浏览命令。
 
-## 在终端里工作
+## 一轮对话怎样执行
+
+![执行引擎根据历史事件构建上下文，请求模型并检查工具权限。工具结果写入 SQLite，供下一步使用。](assets/architecture.svg)
+
+- **执行与恢复**：[执行引擎](src/friday_agent/engine.py)先将模型回复和全部工具调用一起写入 [SQLite 事件日志](src/friday_agent/store.py)，再派发工具。如果命令已执行、结果还没保存，进程就退出了，恢复时会把结果标为 `unknown`。再次执行前应先检查现场。
+- **离线回放**：[回放器](src/friday_agent/replay.py)从历史事件重建每一步模型请求，逐一与原请求比对。无需密钥，不会重新运行工具。它核对的是历史记录，不能证明当前文件仍与当时相同。
+- **上下文与记忆**：[上下文压缩](src/friday_agent/context.py)缩短模型看到的历史，原始会话仍可搜索。开启 `FRIDAY_OBSERVER=1` 后，Observer 会提取偏好和待办，Reflector 会整理已有观察记录。这些额外模型调用默认关闭。
+- **工具与委派**：[权限策略](src/friday_agent/policy.py)根据模式和授权决定能否执行工具。多个[只读子助手](src/friday_agent/delegation.py)可以并行检查同一工作区，各自保留历史。每个子助手可使用 1–6 个工具步骤（默认 4 个），另有一次最终回答机会。
+
+退出后也可以检查会话。用 `list` 输出的会话 ID 替换下方的 `ID`：
+
+```bash
+uv run friday list
+uv run friday trace ID
+uv run friday replay ID --check
+```
+
+## 会话与工作区
 
 | 想做什么 | 命令 |
 | --- | --- |
-| 列出会话，重新打开一段对话 | `/sessions`、`/switch ID` |
-| 继续意外中断的任务 | `/resume ID` |
-| 查看工具调用和用量 | `/trace`、`/stats` |
-| 压缩长对话，或提取可跨会话使用的记忆 | `/compact`、`/observe` |
+| 查看工作区、配置来源和权限 | `/workspace` |
+| 留在当前目录，新建对话 | `/new` |
+| 查找并打开历史，不启动任务 | `/sessions`、`/resume 标题或ID`、`/switch 标题或ID` |
+| 继续当前会话中断的任务 | `/continue` |
+| 查看执行状态、用量或回放 | `/trace`、`/stats`、`/replay` |
+| 压缩对话或提取记忆 | `/compact`、`/observe` |
 | 切换配色 | `/theme light`、`/theme dark`、`/theme auto` |
 
-需要编辑文件时，用 `/mode workspace-write` 允许写入工作区。启动时不指定工作区，Friday 会为会话创建独立目录。默认的 `--approval ask` 会在需要确认时询问；无人值守时，`--approval never` 会拒绝这些操作。
+Friday 启动时选定工作区，优先级依次为 `--workspace`、环境变量 `FRIDAY_WORKSPACE`、配置文件中的同名设置、默认值 `~/workspace/friday`。相对路径从启动目录解析，缺少的目录会自动创建。工作区应与私有数据目录（`FRIDAY_DATA_DIR`，默认 `~/.friday`）分开。
 
-## 中断后发生了什么？
+要处理其他项目，另用 `uv run friday --workspace /path/to/project` 启动。打开历史不会切换目录；如果上次使用的工作区不同或未知，Friday 会提示你，跨目录继续中断的任务还需确认。切换目录后的第一轮会记录新的 `AGENTS.md` 规则，旧请求仍可回放。不同会话共享文件和技能，外部读取授权按会话隔离。旧版 `~/.friday/workspaces/<会话 ID>/` 下的文件可按需复制到新工作区。
 
-Friday 在执行工具前，先把模型回复和所有工具调用一起写入 SQLite。如果进程在命令完成后、结果落盘前退出，恢复时会把该调用标为结果未知，让助手先检查现场，避免直接重复执行。
+<details>
+<summary>会话标题、滚动与复制</summary>
 
-用 `uv run friday list` 找到会话 ID，再运行 `uv run friday replay ID --check`，即可离线重建并核对模型请求。回放不需要 API 密钥，也不会再次执行命令。
+输入 `/resume 滚轮` 可按标题搜索，只有一个匹配时按 Enter 即可打开。多个会话同名时，用 ↑/↓ 选择，旁边的短 ID 可用于区分。也可以直接输入完整 ID。
 
-## 记忆与扩展
+首轮成功回复后，Friday 会用当前模型发起一次短请求，概括首轮问答并保存标题。TUI 在后台完成命名。已有会话、命名失败或设置 `FRIDAY_AUTO_TITLE=0` 时，Friday 从首条提问提取本地标题。
 
-- **长对话**：过长的工具输出单独保存，模型需要时再分段读取。压缩后仍可搜索原始会话，核对当时的决定。
-- **跨会话记忆**：设置 `FRIDAY_OBSERVER=1` 可自动提取偏好和待办。默认数据目录是 `.friday/`，可用 `FRIDAY_DATA_DIR` 指定固定位置。
-- **工具与协作**：通过 `FRIDAY_MCP_CONFIG` 接入 MCP 服务，或在工作区的 `.friday/skills/` 下添加包含 `SKILL.md` 的技能目录。多个只读子助手可以并行查阅同一工作区。
-- **定时任务**：用 `uv run friday cron add --help` 查看延时任务和 UTC 定时规则，用 `uv run friday cron serve` 运行调度器。
+鼠标停在对话区或输入框上都可以用滚轮翻看对话。按 PgDn 回到最新消息，↑/↓ 仍可切换历史输入。在对话区直接拖选文字，松开鼠标即可通过 OSC 52 复制到本机剪贴板。若终端不允许写入剪贴板，按 F4 切换到原生选择模式，拖选并用终端快捷键复制，再按 F4 恢复滚动。
+
+</details>
+
+## 权限模式
+
+用 `read-only` 浏览项目，准备编辑时按 `Shift+Tab` 或输入 `/mode workspace-write`。受限模式下，默认的 `--approval ask` 会在需要确认时询问；`--approval never` 会拒绝需要确认的操作。
+
+### 完全访问模式
+
+只在信任当前任务、代码和已配置的 MCP 服务时使用。用 `Shift+Tab` 或 `/mode full-access` 切换时确认一次，默认拒绝。显式运行 `uv run friday --mode full-access` 就代表同意，不再弹窗。
+
+底栏显示 `sandbox none` 和 `approval off` 时，Shell 不受 Friday 的沙箱限制，文件工具可直接读写工作区外的路径，已启用的 MCP 工具也不再逐次审批。这包括读取敏感文件、删除文件和修改远端资源。此时 `--approval never` 不会阻止这些调用。权限仍受操作系统账号限制。Shell 保留进程监督、取消和超时机制（默认 120 秒，最长 300 秒）。
+
+模式在当前进程中跨普通会话生效，`/new` 不会重置它。用 `/mode workspace-write` 或 `/mode read-only` 恢复沙箱和原审批策略。子会话仍只读，跨工作区继续旧任务仍需确认。
+
+### 沙箱与依赖安装
+
+在默认的 `workspace-write` 模式下，让 Friday 在项目里运行 `uv sync --locked`（已有锁文件时）。若 uv 安装在用户目录，先核对并批准它的可执行文件。TUI 底栏显示当前后端，`/stats` 显示自动降级的原因。
+
+- `FRIDAY_SANDBOX=auto`（默认）：在临时目录实际启动 Bubblewrap 并测试写入和 chmod。失败才探测 Landlock；两者都不可用时拒绝启动受限任务。用户命令失败后不会自动换后端重跑。
+- `uv run friday --sandbox bubblewrap`：只用 Bubblewrap。需支持用户命名空间、文件描述符挂载和 `--disable-userns` 的 `/usr/bin/bwrap`，以及 `/usr/bin/python3`。在独立挂载空间内再应用 Landlock 和 Seccomp。可写工作区支持 chmod 和时间戳更新，uv 缓存放在工作区的 `.friday/uv-cache`，不自动下载 Python。前台 Shell 默认 120 秒，最长 300 秒。
+- `--sandbox landlock`：保留原有的严格过滤，工作区内也禁止 chmod 和时间戳更新。单纯批准执行 uv 不能解除限制。此后端和只读模式的 Shell 默认 10 秒，最长 30 秒。
+
+命令行选项优先于配置。`--sandbox none` 不会解除受限模式的隔离。受限模式不隔离网络；不要把秘密、宿主服务套接字或指向敏感文件的硬链接放在可写目录里。
+
+<details>
+<summary>工作区外的文件、Git worktree 与单次写入授权</summary>
+
+例如，仓库中的 `docs` 链接到外部文档目录。Friday 列出它之前会显示真实路径。按 `y` 授予当前会话只读权限，按 `n` 拒绝。目录授权覆盖子目录；只读某个文件时可以单独授权该文件。切换到其他会话不会继承权限，退出 Friday 后授权失效。Friday 的私有数据不能通过此流程开放。
+
+例如，`cd project && ls docs/` 会从 `project` 解析软链接；`cd project && git log` 和 `git -C project log` 都会检查该项目的 worktree 元数据。沙箱无法读取元数据时，Git 也可能报 “not a git repository”，不能据此判定仓库已损坏。
+
+在受限模式下，Friday 会根据 Shell 命令提示审核 Git worktree 元数据、虚拟环境解释器和外部开发工具。请核对弹窗中的只读路径和可执行文件。脚本动态拼出的路径可能无法预判，Agent 可以通过 `run_shell` 的 `read_paths` 声明所需路径。读取授权不会放开外部写入，也不会自动重跑失败的命令。
+
+如果缓存必须放在工作区外，`run_shell` 可通过 `write_paths` 和 `justification` 申请已有目录，路径不能含软链接，目录之间不能重叠。请核对真实路径和完整命令。仅在 `workspace-write` 模式下，批准后这条命令及其子进程能读取、改写和删除目录内的文件；下一条命令需重新申请。只读或无人值守时不会放行。
+
+</details>
+
+## 技能、MCP 与定时任务
+
+把技能放在工作区的 `.friday/skills/<名称>/SKILL.md` 或 `.friday/skills/@<作者>/<名称>/SKILL.md`，在 YAML 头部填写 `name` 和 `description`。Friday 下一轮会重新扫描。将 `FRIDAY_MCP_CONFIG` 指向可信的 MCP 服务配置文件即可接入工具。
+
+创建和执行任务时选择同一个工作区。下面的例子安排一次 60 秒后到期的只读检查。用会话 ID 替换 `ID`，保持调度器运行以处理到期任务。
+
+```bash
+uv run friday --workspace . --mode read-only cron add ID "总结最近的改动" --delay 60
+uv run friday --workspace . --mode read-only cron serve
+```
+
+`cron add --help` 也提供 UTC 定时规则。任务绑定工作区路径和目录身份，其他项目的任务留给对应调度器处理。创建和执行时只要一方是只读，任务就只读；最高权限为工作区可写，无人值守时不能批准额外操作。旧任务没有绑定工作区，或原目录已被替换时，用 `cron list` 核对记录，再用 `cron delete 任务ID` 删除并在正确目录重新创建。
+
+## 离线测试
+
+```bash
+uv sync --locked
+FRIDAY_DATA_DIR=$(mktemp -d) uv run --locked pytest -q -rs
+```
+
+测试使用脚本模拟模型响应，实际启动本地进程，数据相互隔离。装好依赖后无需模型密钥。挂载隔离测试需要可用的 Bubblewrap；一项 LongMemEval 校验需要本地数据集。`-rs` 会列出跳过原因。
+
+### 评测复现
+
+首次准备 LoCoMo 和 LongMemEval-S 公开输入时，联网运行第一条命令。它会下载缺失的文件，并核验 `.friday/eval_cache/` 中的数据版本。第二条命令可**离线**预览样本选择与分批计划，不调用模型，也不产生分数。
+
+```bash
+uv run --locked python -c 'from eval import locomo_data, longmemeval_data; locomo_data.read_dataset(download=True); longmemeval_data.read_dataset(download=True)'
+uv run --locked python -m eval.run_memory_eval --plan
+```
+
+[在线运行时评测](eval/run_e2e_eval.py)和[记忆评测](eval/run_memory_eval.py)会产生付费请求，共享调用预算，固定使用 `deepseek-flash`。请配置对应的 `FRIDAY_API_KEY`、`FRIDAY_BASE_URL` 和 `FRIDAY_MODEL`，也可沿用旧的 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_BASE_URL`。CLI 评测关闭自动标题。运行前先查阅 `--help`，并指定新的私有输出路径。
+
+## 使用限制与中断处理
+
+Shell 使用 Bash 的 `pipefail`，管道前段失败会反映到工具状态。大输出以预览和 `read_spill` 句柄返回；超过 8 MiB 会停止命令并仅保留前 8 MiB。只读模式不允许创建临时文件，可用 `.venv/bin/python -B -m pytest -s -p no:cacheprovider --collect-only` 收集测试。需要创建缓存的 `uv run` 请使用 `workspace-write`。
+
+看大文件时，可以让 Friday 只读相关行。`read_file` 的 `start_line` 和 `end_line` 从第 1 行算起，包含首尾两行。按行读取支持最大 8 MiB 的文件，单次最多返回 64 KiB。工具输出超过 `FRIDAY_SPILL_CHARS`（默认 16,384 个字符）时会转存到当前会话。`read_spill` 默认读取 4,096 个字符，单次最多 8,192 个字符。
+
+普通任务每轮最多有 20 步可以调用工具，最后 3 步会提醒模型剩余次数。用完 20 步后，Friday 会再发起一次不带工具的请求，让模型根据已有证据回答，并说明哪些信息还没确认。
+
+普通任务每轮限时 10 分钟。单次工具审批最多等待 2 分钟，等待时间计入整轮限时。剩余 2 分钟时停止等待审批，不再派发新工具，下一步用已有结果回答。已启动的工具和模型请求仍可能触及整轮限时。此时先用 `/trace` 检查执行情况，再用 `/continue` 继续。

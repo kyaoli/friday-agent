@@ -4,10 +4,13 @@ import asyncio
 from dataclasses import dataclass, replace
 
 from prompt_toolkit.completion import Completer, Completion
+from rich.text import Text
 
-from ..cli import MODES
+from ..cli import MODES, NO_INTERRUPTED_TASK
 from ..projections import stats, trajectory
 from ..replay import read_session_events, replay
+from ..runtime import ResumeUnavailable
+from .sessions import matches, resolve
 from .state import Block
 
 
@@ -20,10 +23,12 @@ class CommandDef:
 
 COMMANDS = (
     CommandDef("help", "", "Show commands and keyboard shortcuts"),
-    CommandDef("new", "", "Start a session"),
+    CommandDef("new", "", "Start a session in this workspace"),
+    CommandDef("workspace", "", "Show workspace path, source and permissions"),
     CommandDef("sessions", "", "List local sessions"),
-    CommandDef("switch", "ID", "Open a session"),
-    CommandDef("resume", "[ID]", "Continue an unfinished turn"),
+    CommandDef("resume", "TITLE|ID", "Find a conversation by title or ID"),
+    CommandDef("switch", "TITLE|ID", "Alias for /resume"),
+    CommandDef("continue", "", "Continue the interrupted task in this session"),
     CommandDef("theme", "[light|dark|auto|toggle]", "Show or change the terminal palette"),
     CommandDef("mode", "[MODE]", "Show or change tool permissions"),
     CommandDef("compact", "", "Compact session context"),
@@ -50,7 +55,7 @@ class SlashCompleter(Completer):
         if cmd == "/theme":
             return ("light", "dark", "auto", "toggle")
         if cmd in ("/switch", "/resume"):
-            return self.controller.session_ids
+            return self.controller.sessions
         return ()
 
     def get_completions(self, document, complete_event):
@@ -60,6 +65,22 @@ class SlashCompleter(Completer):
         cmd, space, arg = line.partition(" ")
         prefix = arg if space else cmd[1:]
         choices = self.arguments(cmd) if space else DEFINITIONS
+        if space and cmd in ("/resume", "/switch"):
+            width = self.controller.application.output.get_size().columns
+            for sid in matches(choices, arg):
+                session = choices[sid]
+                label = sid[:10] + "…" if width < 64 or not session.preview else sid
+                hint = session.preview or "Empty session"
+                if session.title:
+                    title = Text(session.title)
+                    title.truncate(min(32, max(10, width - 18)), overflow="ellipsis")
+                    label = title.plain
+                    detail = session.preview
+                    if detail.startswith(session.title.rstrip("…")):
+                        detail = session.created_at[:10]
+                    hint = sid[:10] + "  " + detail
+                yield Completion(sid, -len(arg), display=label, display_meta=hint)
+            return
         ranked = []
         for choice in choices:
             value = choice.lstrip("/").casefold()
@@ -111,22 +132,31 @@ async def execute(ui, line):
     if cmd == "help":
         rows = [("/" + item.name + " " + item.args, item.description) for item in COMMANDS]
         rows += [("F3", "Switch theme (Ctrl+T in an empty editor)"), ("Shift+Tab", "Cycle permission mode"),
+                 ("Drag", "Copy selected transcript text via OSC 52"), ("F4", "Toggle native selection"),
                  ("Ctrl+↑ / ↓", "Scroll one line"), ("Alt+Enter", "Insert newline"), ("PgUp / PgDn", "Scroll"),
                  ("Ctrl+O", "Toggle tool details"), ("F2", "Toggle header"), ("Ctrl+C", "Cancel or clear draft")]
         ui.add(table("Commands", ("Command", "Action"), rows))
     elif cmd == "new":
         await ui.select(rt.store.create_session()["id"])
+    elif cmd == "workspace":
+        ui.add(table("Workspace", ("Setting", "Value"), [
+            ("Path", rt.workspace), ("Source", rt.workspace_source), ("Mode", ui.effective_mode),
+        ]))
     elif cmd == "sessions":
-        sessions = await asyncio.to_thread(rt.store.list_sessions)
-        ui.session_ids = [s["id"] for s in sessions]
-        ui.add(table("Sessions", ("Session", "Created"), [(s["id"], s["created_at"]) for s in sessions]))
-    elif cmd in ("switch", "resume"):
-        if arg:
-            await ui.select(arg)
-        elif cmd == "switch":
-            raise ValueError("Usage: /switch ID")
-        if cmd == "resume":
+        sessions = await ui.load_sessions()
+        ui.add(table("Sessions", ("Title", "Session", "Created"),
+                     [(s.title or s.preview or "Empty session", s.id, s.created_at[:10]) for s in sessions]))
+    elif cmd in ("resume", "switch"):
+        if not arg:
+            raise ValueError(f"Usage: /{cmd} TITLE|ID")
+        if arg not in ui.sessions:
+            await ui.load_sessions()
+        await ui.select(resolve(ui.sessions, arg))
+    elif cmd == "continue":
+        try:
             await ui.turn(None)
+        except ResumeUnavailable:
+            ui.notice(NO_INTERRUPTED_TASK)
     elif cmd == "theme":
         if arg:
             ui.change_theme(arg)
@@ -136,7 +166,7 @@ async def execute(ui, line):
         if arg and arg not in MODES:
             raise ValueError("Choose " + ", ".join(MODES))
         if arg:
-            ui.set_mode(arg)
+            await ui.set_mode(arg)
         ui.add(Block("note", "Permission mode", ui.effective_mode))
     elif cmd == "observe":
         result = await rt.observe(ui.state.sid)
@@ -151,8 +181,10 @@ async def execute(ui, line):
         block = await asyncio.to_thread(inspection, rt.store.path, ui.state.sid, cmd)
         if generation == ui.generation:
             if cmd == "stats":
-                settings = (("mode", ui.effective_mode), ("sandbox", rt.sandbox),
-                            ("approval", rt.policy.approval), ("model", rt.model))
+                settings = (("mode", ui.effective_mode), ("sandbox", ui.sandbox_label),
+                            ("approval", ui.approval_label), ("model", rt.model))
+                if ui.sandbox_label == "landlock" and rt.sandbox_warning:
+                    settings += (("sandbox fallback", rt.sandbox_warning),)
                 block = replace(block, rows=block.rows[:1] + settings + block.rows[1:])
             ui.add(block)
     elif cmd == "clear":

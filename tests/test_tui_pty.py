@@ -27,7 +27,7 @@ provider = ScriptedProvider(
            finish="tool_calls")],
     reply("Approved response"),
     [chunk({"content":"Waiting for cancellation"}), asyncio.Event()],
-    reply("Lease reacquired"),
+    reply("Earlier message" + "\\n\\nline" * 45 + "\\n\\nLease reacquired"),
 )
 cli.Runtime = lambda *args, **kw: Runtime(*args, **kw, provider=provider)
 cli.main()
@@ -65,14 +65,15 @@ def test_terminal_resize_approval_cancellation_replay_and_restore(tmp_path):
         wait_for(lambda: b"38;2;192;132;252" in received)
         assert '"dark"' in (tmp_path / "ui.json").read_text()
         os.write(master, b"\x1b[Z")
-        wait_for(lambda: b"full-access" in received)
-        os.write(master, b"read the fixture\r")
-        wait_for(lambda: b"Approval Required" in received)
+        wait_for(lambda: b"full-access" in received and b"Approval Required" in received)
         resize(35, 105)
         import signal
         p.send_signal(signal.SIGWINCH)
+        received.clear()
         os.write(master, b"y")
-        wait_for(lambda: b"Approved response" in received)
+        wait_for(lambda: b"full-access" in received and b"off" in received)
+        os.write(master, b"read the fixture\r")
+        wait_for(lambda: b"Approved response" in received and b"Alt+Enter" in received)
         store = Store(tmp_path / "sessions.sqlite3")
         sid = store.list_sessions()[0]["id"]
         def events():
@@ -87,10 +88,26 @@ def test_terminal_resize_approval_cancellation_replay_and_restore(tmp_path):
         assert replay(events())["verified"]
         os.write(master, b"try again\r")
         wait_for(lambda: b"Lease reacquired" in received)
-        os.write(master, b"\x04")
+        assert b"\x1b[?1006h" in received
+        os.write(master, b"draft")
+        wait_for(lambda: b"draft" in received)
+        received.clear()
+        os.write(master, b"\x1b[<64;4;3M" * 50)
+        wait_for(lambda: b"You" in received and b"Scrolled" in received)
+        received.clear()
+        os.write(master, b"\x1b[<65;4;33M" * 50)
+        wait_for(lambda: b"Alt+Enter newline" in received)
+        received.clear()
+        os.write(master, b"\x1bOS")
+        wait_for(lambda: b"\x1b[?1006l" in received and b"F4 to restore wheel" in received.replace(b"\x1b[C", b" "))
+        received.clear()
+        os.write(master, b"\x1bOS")
+        wait_for(lambda: b"\x1b[?1006h" in received)
+        os.write(master, b"\x03\x04")
         assert p.wait(timeout=8) == 0
         while select.select([master], [], [], 0.01)[0]:
             received.extend(os.read(master, 65536))
+        assert b"\x1b[?1006l" in received
         assert termios.tcgetattr(slave) == saved
         assert b"\x1b[?1049l" in received and b"\x1b[?25h" in received
         with store.exclusive(sid):

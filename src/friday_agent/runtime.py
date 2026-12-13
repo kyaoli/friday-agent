@@ -4,19 +4,22 @@ import asyncio
 import logging
 import os
 from contextlib import contextmanager
+from functools import cached_property
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
-from .context import DEFAULT_COMPACT_TOKENS, DEFAULT_SPILL_CHARS, semantic_record, standing_rules
+from .access import WorkspaceAccess
+from .context import DEFAULT_COMPACT_TOKENS, DEFAULT_SPILL_CHARS, semantic_record
 from .engine import Engine
 from .memory import MemoryStore
 from .policy import Policy
 from .projections import can_resume
 from .provider import OpenAIProvider, complete_json
+from .sandbox import select_sandbox
 from .scheduler import Scheduler
 from .store import Store
-from .tools import AgentTools, WorkspaceTools
+from .tools import AgentTools, WorkspaceTools, validate_workspace
 
 
 class ConfigurationError(ValueError):
@@ -27,17 +30,61 @@ class ResumeUnavailable(ValueError):
     pass
 
 
+def config_path():
+    config = Path.home() / ".friday" / ".env"
+    return config if config.exists() else Path.cwd() / ".env"
+
+
+def _config():
+    if os.getenv("PYTHON_DOTENV_DISABLED", "").lower() in {"1", "true", "t", "yes", "y"}:
+        return {}
+    values = dotenv_values(config_path(), interpolate=False)
+    # Keep the file's workspace local to this launch, distinct from an exported override.
+    for name, value in values.items():
+        if name != "FRIDAY_WORKSPACE" and value is not None:
+            os.environ.setdefault(name, value)
+    return values
+
+
+def data_root(data_dir=None):
+    _config()
+    return _data_path(data_dir)
+
+
+def _data_path(data_dir):
+    return Path(data_dir or os.getenv("FRIDAY_DATA_DIR") or "~/.friday").expanduser().resolve()
+
+
+def _workspace(value, config):
+    if value is not None:
+        source = "--workspace"
+    elif "FRIDAY_WORKSPACE" in os.environ:
+        value, source = os.environ["FRIDAY_WORKSPACE"], "environment (FRIDAY_WORKSPACE)"
+    elif "FRIDAY_WORKSPACE" in config:
+        value, source = config["FRIDAY_WORKSPACE"], str(config_path())
+    else:
+        value, source = "~/workspace/friday", "default"
+    if not value or not str(value).strip():
+        raise ConfigurationError(f"Empty workspace path in {source}")
+    try:
+        return Path(value).expanduser().resolve(), source
+    except (RuntimeError, OSError) as exc:
+        raise ConfigurationError(f"Invalid workspace in {source}: {exc}") from exc
+
+
 class Runtime:
     def __init__(self, data_dir=None, provider=None, *, workspace=None, mode="workspace-write", approval="ask",
-                 sandbox="landlock", model=None, handler=None, observer_provider=None, structured=None):
-        load_dotenv(Path.cwd() / ".env", interpolate=False)
-        self.root = Path(data_dir or os.getenv("FRIDAY_DATA_DIR") or ".friday").resolve()
+                 sandbox=None, model=None, handler=None, observer_provider=None, structured=None):
+        config = _config()
+        self.requested_sandbox = sandbox or os.getenv("FRIDAY_SANDBOX", "auto")
+        self.sandbox_warning = ""
+        self.root = _data_path(data_dir)
+        self.workspace, self.workspace_source = _workspace(workspace, config)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.store = Store(self.root / "sessions.sqlite3")
         self.memory = MemoryStore(self.store.path)
-        self.workspace = Path(workspace).resolve() if workspace is not None else None
+        self._grants = {}
         self.policy = Policy(mode, approval, handler)
-        self.sandbox = sandbox
         self.model = model or os.getenv("FRIDAY_MODEL") or "deepseek-flash"
         self.provider = provider
         self.observer_provider = observer_provider
@@ -50,6 +97,22 @@ class Runtime:
             raise ConfigurationError("FRIDAY_SUBAGENT_CONCURRENCY must be positive.")
         self.subagent_slots = asyncio.Semaphore(concurrency)
         self.cron = Scheduler(self)
+
+    def sandbox_for(self, mode):
+        return "none" if mode == "full-access" else self._restricted_sandbox
+
+    @property
+    def sandbox(self):
+        return self.sandbox_for(self.policy.mode)
+
+    @cached_property
+    def _restricted_sandbox(self):
+        # History-only commands must remain usable even without a shell backend.
+        try:
+            backend, self.sandbox_warning = select_sandbox(self.requested_sandbox)
+            return backend
+        except ValueError as exc:
+            raise ConfigurationError(str(exc)) from exc
 
     def _provider(self):
         if self.provider is None:
@@ -64,7 +127,32 @@ class Runtime:
         return await complete_json(self._provider(), system, state)
 
     def workspace_for(self, sid):
-        return self.workspace or self.root / "workspaces" / sid
+        return self.workspace
+
+    def prepare_workspace(self):
+        validate_workspace(self.workspace, self.root, self.policy.mode)
+        try:
+            WorkspaceTools(self.workspace, mode=self.policy.mode, sandbox=self.sandbox)
+            required = os.R_OK | os.X_OK
+            if self.policy.mode != "read-only":
+                required |= os.W_OK
+            if not os.access(self.workspace, required):
+                raise PermissionError("insufficient directory permissions")
+        except OSError as exc:
+            raise ConfigurationError(f"Cannot open workspace {self.workspace} ({self.workspace_source}): {exc}") from exc
+
+    def workspace_warning(self, sid, events):
+        last = next((e["data"] for e in reversed(events) if e["type"] == "turn/start"), None)
+        if not last:
+            return ""
+        previous = last.get("workspace")
+        if not previous:
+            legacy = self.root / "workspaces" / sid
+            previous = str(legacy) if legacy.is_dir() else "unknown (legacy session)"
+        if previous == str(self.workspace):
+            return ""
+        return (f"Previous workspace: {previous}\nCurrent workspace: {self.workspace}\n"
+                "History was opened without switching folders. Check paths before continuing.")
 
     @contextmanager
     def claim(self, sid, prompt, *, mode=None, approval=None, memory_qa=None, question_date=None,
@@ -85,21 +173,28 @@ class Runtime:
                     history_cutoff = root_turn.get("history_cutoff")
             read_only_session = self.store.memory_mode(sid) == "read_only"
             effective_mode = "read-only" if read_only_session else (mode or self.policy.mode)
-            policy = self.policy
-            if effective_mode != policy.mode or (approval is not None and approval != policy.approval):
-                policy = Policy(effective_mode, approval or policy.approval, policy.handler)
             root = self.workspace_for(sid)
-            workspace = WorkspaceTools(root, mode=effective_mode, sandbox=self.sandbox)
+            access = None
+            if effective_mode != "full-access":
+                access = self._grants.setdefault(sid, WorkspaceAccess(root, self.root))
+            policy = Policy(effective_mode, approval or self.policy.approval, self.policy.handler,
+                            access=None if read_only_session or memory_qa else access)
+            workspace = WorkspaceTools(root, mode=effective_mode, sandbox=self.sandbox_for(effective_mode),
+                                       access=access)
             tools = AgentTools(workspace, runtime=self, sid=sid, memory_qa=memory_qa is not None,
                                question_date=question_date, history_cutoff=history_cutoff)
-            prefix = None
-            if not any(e["type"] == "system/message" for e in events):
-                prefix = standing_rules(self.root, root) or None
 
             async def flush(events, through_seq):
                 return await self.observe(sid, through=through_seq)
 
-            yield Engine(self.store, self._provider(), tools, system_prompt=prefix, policy=policy,
+            warning = self.workspace_warning(sid, events)
+
+            async def changed_workspace(events, messages):
+                return warning + "\nTreat old paths and project instructions as historical. Verify files before acting."
+
+            yield Engine(self.store, self._provider(), tools, policy=policy,
+                         shell_timeout=workspace.shell_limit + 5,
+                         turn_context=changed_workspace if warning and memory_qa is None else None,
                          initial_profile=lambda: self.memory.initial_prefix(sid),
                          memory_qa=memory_qa, compact_tokens=self.compact_tokens, spill_chars=self.spill_chars,
                          before_compact=flush if memory_qa is None else None,
@@ -107,6 +202,14 @@ class Runtime:
 
     async def run_turn(self, sid, prompt, *, emit=None, **options):
         with self.claim(sid, prompt, **options) as engine:
+            if prompt is None:
+                warning = self.workspace_warning(sid, self.store.events(sid))
+                if warning:
+                    allowed, _ = await engine.policy.confirm(
+                        "Continue in current workspace", warning, "Resume the interrupted task here?"
+                    )
+                    if not allowed:
+                        raise ValueError(f"Task not resumed. {warning}")
             status = await engine.run(sid, prompt, emit)
             if self.observe_at_end and engine.memory_qa is None:
                 try:

@@ -27,7 +27,7 @@ def test_reconcile_stream_retries_tools_and_history():
     card = state.blocks[-1]
     assert card.status == "denied" and card.child == "child" and card.spill == "recorded"
     assert len(fragment_list_to_text(render(card, 34)).splitlines()) == 1
-    assert "/switch child" in fragment_list_to_text(render(card, 34, True))
+    assert "/resume child" in fragment_list_to_text(render(card, 34, True))
     record("approval/request")
     record("future/event")
     before = list(state.blocks)

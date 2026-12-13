@@ -114,9 +114,23 @@ async def test_commands_and_resume(tmp_path):
         await until(lambda: rt.provider.requests)
         pipe.send_bytes(b"\x03")
         await until(lambda: ui.task is None)
+        await command(ui, pipe, "/new")
         pipe.send_text("/resume\r")
+        await until(lambda: ui.editor.text == "/resume " and ui.editor.buffer.complete_state)
+        assert sid in [c.text for c in ui.editor.buffer.complete_state.completions]
+        pipe.send_text(sid + "\r")
+        await until(lambda: ui.state.sid == sid and ui.task is None)
+        assert ui.state.activity == "Cancelled" and len(rt.provider.requests) == 1
+        pipe.send_text("/continue\r")
         await until(lambda: ui.task is None and ui.state.activity == "Completed")
+        await command(ui, pipe, "/new")
+        await command(ui, pipe, "/resume " + sid)
         assert any(b.text == "resumed" for b in ui.state.blocks)
+        assert ui.state.activity == "Completed"
+        pipe.send_text("/continue\r")
+        await until(lambda: ui.task is None and "No interrupted task" in ui.feedback)
+        assert all(b.title != "Request failed" for b in ui.state.blocks)
+        assert len(rt.provider.requests) == 2
         for cmd in ("trace", "stats", "replay"):
             await command(ui, pipe, "/" + cmd)
             assert ui.state.blocks[-1].rows
@@ -291,9 +305,23 @@ async def test_theme_switch_persistence_modes_and_guards(tmp_path, monkeypatch):
         await until(lambda: ui.theme_choice == "dark")
         assert (tmp_path / "ui.json").stat().st_mode & 0o777 == 0o600
         assert json.loads((tmp_path / "ui.json").read_text()) == {"theme": "dark"}
-        for expected in ("full-access", "read-only", "workspace-write"):
+        pipe.send_text("/mode full-access\r")
+        await until(lambda: ui.approval)
+        assert ui.effective_mode == "workspace-write"
+        pipe.send_text("\r")
+        await until(lambda: not ui.task)
+        assert ui.effective_mode == "workspace-write"
+        pipe.send_text("\x1b[Z")
+        await until(lambda: ui.approval)
+        pipe.send_text("y")
+        await until(lambda: not ui.task and ui.effective_mode == "full-access")
+        assert (ui.sandbox_label, ui.approval_label) == ("none", "off")
+        pipe.send_text("/mode full-access\r")
+        await until(lambda: not ui.task and ui.state.blocks[-1].text == "full-access")
+        for expected in ("read-only", "workspace-write"):
             pipe.send_text("\x1b[Z")
-            await until(lambda: ui.effective_mode == expected)
+            await until(lambda: not ui.task and ui.effective_mode == expected)
+            assert ui.approval_label == "ask" and ui.sandbox_label != "none"
         pipe.send_text("wait\r")
         await until(lambda: rt.provider.requests)
         pipe.send_text("\x1b[Z")
@@ -311,3 +339,196 @@ async def test_theme_switch_persistence_modes_and_guards(tmp_path, monkeypatch):
         pipe.send_bytes(b"\x14")
         await until(lambda: ui.theme_choice == "light")
 
+
+
+async def test_wheel_preserves_draft_and_scrolls_pending_approval(tmp_path):
+    from friday_agent.tui.state import Block
+
+    async with running(tmp_path, ScriptedProvider(reply("done"))) as (ui, _, pipe):
+        pipe.send_text("previous prompt\r")
+        await until(lambda: ui.state.activity == "Completed" and ui.task is None)
+        for n in range(50):
+            ui.add(Block("note", "Item", str(n)))
+        pipe.send_text("draft")
+        await until(lambda: ui.editor.text == "draft")
+        await asyncio.sleep(0.12)
+        up = b"\x1b[<64;4;38M"
+        down = b"\x1b[<65;4;38M"
+        pipe.send_bytes(up)
+        await until(lambda: ui.scroll is not None)
+        first = ui.scroll
+        pipe.send_bytes(up * 2)
+        await until(lambda: ui.scroll == first - 6)
+        assert ui.editor.text == "draft"
+        request = asyncio.create_task(ui.confirm("tool", "argument\n" * 25, "review"))
+        await until(lambda: ui.approval and ui.modal.render_info)
+        pipe.send_bytes(down)
+        await until(lambda: ui.modal_scroll == 3)
+        assert ui.scroll == first - 6 and not ui.approval.allow
+        pipe.send_text("n")
+        assert not await request
+        await until(lambda: ui.modal not in ui.application.layout.visible_windows)
+        pipe.send_bytes(down * 3)
+        await until(lambda: ui.scroll is None)
+        assert ui.editor.text == "draft"
+        pipe.send_bytes(b"\x1b[A")
+        await until(lambda: ui.editor.text == "previous prompt")
+
+
+async def test_drag_to_copy_visible_text(tmp_path, monkeypatch):
+    from base64 import b64decode
+    from friday_agent.tui.state import Block
+
+    async with running(tmp_path) as (ui, _, pipe):
+        writes = []
+        monkeypatch.setattr(ui.application.output, "write_raw", writes.append)
+        ui.add(Block("note", "Example", "前中文\nabc后"))
+        pipe.send_text("draft")
+        await until(lambda: ui.editor.text == "draft")
+        await asyncio.sleep(0.12)
+        pipe.send_bytes(b"\x1b[<0;3;3M\x1b[<0;3;3m")
+        pipe.send_bytes(b"\x1b[<0;3;4M\x1b[<32;3;3M")
+        await until(lambda: "reverse" in ui.application.renderer.last_rendered_screen.data_buffer[2][2].style)
+        assert not writes
+        pipe.send_bytes(b"\x1b[<0;3;3m")
+        await until(lambda: writes)
+        assert len(writes) == 1 and writes[0].startswith("\x1b]52;c;") and writes[0].endswith("\x07")
+        assert b64decode(writes[0][7:-1]).decode() == "中文\nabc"
+        assert ui.editor.text == "draft"
+
+
+@pytest.mark.parametrize("cmd", ["/resume", "/switch"])
+async def test_session_completion_previews(tmp_path, cmd, monkeypatch):
+    from prompt_toolkit.data_structures import Size
+
+    async with running(tmp_path) as (ui, rt, pipe):
+        sid = rt.store.create_session()["id"]
+        rt.store.append_many(sid, [
+            ("user/message", {"source": "host", "content": "internal"}),
+            ("user/message", {"content": "检查滚轮\n  \x1b[31m复制\x1b[0m"}),
+            ("user/message", {"content": "好的"}),
+        ])
+        await command(ui, pipe, "/new")
+        empty = ui.state.sid
+        if cmd == "/switch":
+            monkeypatch.setattr(ui.application.output, "get_size", lambda: Size(rows=24, columns=50))
+        pipe.send_text(cmd + " ")
+        await until(lambda: ui.editor.buffer.complete_state and ui.editor.buffer.complete_state.completions)
+        choices = {c.text: c for c in ui.editor.buffer.complete_state.completions}
+        assert choices[sid].display_meta_text == "检查滚轮 复制"
+        assert choices[empty].display_meta_text == "Empty session"
+        assert choices[sid].display_text == (sid if cmd == "/resume" else sid[:10] + "…")
+        pipe.send_text(sid[:10] + "\t")
+        await until(lambda: ui.editor.text == cmd + " " + sid)
+        pipe.send_text("\r")
+        await until(lambda: ui.state.sid == sid and ui.task is None)
+        assert not rt.provider.requests
+
+
+async def test_background_title_search_and_reopen(tmp_path, monkeypatch):
+    import json
+    from friday_agent.replay import replay
+
+    monkeypatch.setenv("FRIDAY_AUTO_TITLE", "1")
+    gate = asyncio.Event()
+    provider = ScriptedProvider(reply("打开鼠标事件"), [gate, *reply('{"title":"终端滚轮支持"}')], reply("完成"))
+    async with running(tmp_path, provider) as (ui, rt, pipe):
+        sid = ui.state.sid
+        pipe.send_text("怎么翻历史消息？\r")
+        await until(lambda: ui.task is None and len(provider.requests) == 2)
+        request = provider.requests[1]
+        assert "tools" not in request and request["max_tokens"] == 96
+        assert json.loads(request["messages"][1]["content"]) == {
+            "question": "怎么翻历史消息？", "answer": "打开鼠标事件"}
+        before = rt.store.events(sid)
+        await command(ui, pipe, "/new")
+        other = ui.state.sid
+        gate.set()
+        await until(lambda: ui.sessions[sid].title == "终端滚轮支持")
+        assert ui.state.sid == other and not ui.sessions[other].title
+        assert rt.store.events(sid) == before and replay(before)["verified"]
+        pipe.send_text("/resume 滚轮")
+        await until(lambda: ui.editor.buffer.complete_state and ui.editor.buffer.complete_state.completions)
+        choice = ui.editor.buffer.complete_state.completions[0]
+        assert choice.text == sid and choice.display_text == "终端滚轮支持"
+        pipe.send_text("\r")
+        await until(lambda: ui.state.sid == sid and ui.task is None)
+        pipe.send_text("再试试\r")
+        await until(lambda: len(provider.requests) == 3 and ui.task is None)
+    async with running(tmp_path) as (ui, rt, pipe):
+        await command(ui, pipe, "/switch 终端滚轮支持")
+        assert ui.state.sid == sid and not rt.provider.requests
+    assert len(provider.requests) == 3
+
+
+async def test_title_failure_uses_local_name_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("FRIDAY_AUTO_TITLE", "1")
+    provider = ScriptedProvider(reply("answer"), [TimeoutError()], reply("next"))
+    async with running(tmp_path, provider) as (ui, rt, pipe):
+        sid = ui.state.sid
+        pipe.send_text("检查权限？具体看日志\r")
+        await until(lambda: len(provider.requests) >= 2 and not ui.title_tasks)
+        assert ui.sessions[sid].title == "检查权限"
+        pipe.send_text("继续\r")
+        await until(lambda: len(provider.requests) >= 3 and ui.task is None)
+        assert ui.state.activity == "Completed"
+        assert len(provider.requests) == 3 and ui.sessions[sid].title == "检查权限"
+
+
+async def test_duplicate_titles_require_selection(tmp_path):
+    async with running(tmp_path) as (ui, rt, pipe):
+        ids = [rt.store.create_session()["id"] for _ in range(2)]
+        for sid in ids:
+            rt.store.save_title(sid, "相同主题")
+        await command(ui, pipe, "/sessions")
+        original = ui.state.sid
+        await command(ui, pipe, "/resume 相同主题")
+        assert ui.state.sid == original and "Multiple sessions" in ui.state.blocks[-1].text
+        pipe.send_text("/resume 主题")
+        await until(lambda: ui.editor.buffer.complete_state and len(ui.editor.buffer.complete_state.completions) == 2)
+        pipe.send_bytes(b"\x1b[B\x1b[B\r")
+        await until(lambda: ui.state.sid == ids[0] and ui.task is None)
+        assert not rt.provider.requests
+
+
+@pytest.mark.parametrize("answer,expected", [("y", "completed"), ("n", "denied")])
+async def test_external_symlink_requires_visible_approval(tmp_path, answer, expected):
+    from test_engine import tool
+    outside = tmp_path / "notes.txt"
+    outside.write_text("external contents")
+    request = chunk({"tool_calls": [tool(0, call_id="link", name="read_file", arguments='{"path":"notes"}')]},
+                    finish="tool_calls")
+    async with running(tmp_path / "data", ScriptedProvider([request], reply("done"))) as (ui, rt, pipe):
+        sid = ui.state.sid
+        workspace = rt.workspace_for(sid)
+        workspace.mkdir(parents=True, exist_ok=True)
+        (workspace / "notes").symlink_to(outside)
+        pipe.send_text("read notes\r")
+        await until(lambda: ui.approval)
+        assert str(outside) in ui.approval.arguments and not ui.approval.allow
+        pipe.send_text(answer)
+        await until(lambda: ui.task is None)
+        result = next(e["data"] for e in rt.store.events(sid) if e["type"] == "tool/result")
+        assert result["status"] == expected
+        assert ("external contents" in result["content"]) == (answer == "y")
+
+
+async def test_workspace_survives_new_switch_and_legacy_history(tmp_path):
+    async with running(tmp_path) as (ui, rt, pipe):
+        first = ui.state.sid
+        legacy = rt.root / "workspaces" / first
+        legacy.mkdir(parents=True)
+        rt.store.append_many(first, [("turn/start", {"turn": 1}), ("user/message", {"turn": 1, "content": "old"}),
+                                     ("turn/end", {"turn": 1, "status": "failed"})])
+        await command(ui, pipe, "/new")
+        assert ui.state.sid != first
+        await command(ui, pipe, "/workspace")
+        rows = dict(ui.state.blocks[-1].rows)
+        assert rows == {"Path": str(rt.workspace), "Source": rt.workspace_source, "Mode": "workspace-write"}
+        assert not (legacy.parent / ui.state.sid).exists()
+        await command(ui, pipe, "/switch " + first)
+        assert ui.state.blocks[-1].title == "Workspace changed"
+        assert str(legacy) in ui.state.blocks[-1].text
+        await command(ui, pipe, "/workspace")
+        assert dict(ui.state.blocks[-1].rows) == rows
+        assert not rt.provider.requests

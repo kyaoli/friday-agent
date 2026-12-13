@@ -2,11 +2,42 @@
 
 import asyncio
 import json
+from pathlib import Path
+import sys
 
 import pytest
 
 from eval import run_e2e_eval as suite
-from eval.live_budget import BudgetProvider, totals
+from eval.live_budget import BudgetProvider, live_config, totals
+
+
+def test_eval_credentials_and_frozen_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    Path(".env").write_text("DEEPSEEK_API_KEY=legacy\nDEEPSEEK_BASE_URL=https://legacy.example/v1\n"
+                            "FRIDAY_BASE_URL=https://other.example/v1\n")
+    assert live_config() == {"api_key": "legacy", "base_url": "https://legacy.example/v1", "model": "deepseek-flash"}
+    home = tmp_path / ".friday"
+    home.mkdir()
+    (home / ".env").write_text("FRIDAY_API_KEY=local\nFRIDAY_MODEL=deepseek-flash\n")
+    assert live_config() == {"api_key": "local", "base_url": "https://api.deepseek.com", "model": "deepseek-flash"}
+    monkeypatch.setenv("FRIDAY_API_KEY", "override")
+    monkeypatch.setenv("FRIDAY_BASE_URL", "https://provider.example/v1")
+    assert live_config() == {"api_key": "override", "base_url": "https://provider.example/v1", "model": "deepseek-flash"}
+    monkeypatch.setenv("FRIDAY_MODEL", "another-model")
+    with pytest.raises(ValueError, match="FRIDAY_MODEL=deepseek-flash"):
+        live_config()
+
+
+async def test_missing_key_stops_before_scenario_or_report(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    Path(".env").write_text("FRIDAY_API_KEY=\n")
+    monkeypatch.setattr(sys, "argv", ["run_e2e_eval", "--output", "report.json", "--ledger", "calls.db"])
+    with pytest.raises(SystemExit) as error:
+        await suite.main()
+    assert error.value.code == 2 and "FRIDAY_API_KEY" in capsys.readouterr().err
+    assert not Path("report.json").exists() and not Path("calls.db").exists()
 
 
 class MeterFixture:
@@ -42,6 +73,7 @@ async def test_durable_shared_budget(tmp_path):
 
 @pytest.mark.parametrize("case,expected_calls", [("cli-smoke", 1), ("rt-crash-resume", 2)])
 async def test_real_cli_with_local_meter(case, expected_calls, tmp_path, monkeypatch):
+    monkeypatch.setenv("FRIDAY_AUTO_TITLE", "1")
     monkeypatch.setattr(suite, "live_provider", MeterFixture)
     ledger = tmp_path / "calls.sqlite3"
     result = await suite.scenario(case, tmp_path, ledger)
@@ -110,3 +142,15 @@ def test_followup_meter_caps_cli_and_direct_attempts_on_one_ledger(tmp_path, mon
     with pytest.raises(ValueError, match="budget"):
         cli.reserve()
     assert totals(ledger)["calls"] == 7
+
+
+@pytest.mark.parametrize(("kind", "denied"), [(None, True), ("SANDBOX_START_FAILED", False)])
+def test_policy_checks_preserve_historical_denials_but_reject_launch_errors(tmp_path, kind, denied):
+    diagnostic = "exit 1: /bin/bash: line 1: marker.txt: Permission denied"
+    content = json.dumps({"kind": kind, "detail": diagnostic}) if kind else diagnostic
+    events = [
+        {"type": "tool/call", "data": {"call_id": "a", "name": "run_shell",
+                                       "arguments": json.dumps({"command": "echo hi > marker.txt"})}},
+        {"type": "tool/result", "data": {"call_id": "a", "status": "error", "content": content}},
+    ]
+    assert suite.policy_checks(tmp_path, [], events)["read_only_denied"] is denied

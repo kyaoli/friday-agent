@@ -22,7 +22,8 @@ SPAWN_SCHEMA = _tool(
         "task": {"type": "string", "minLength": 1, "maxLength": 8000},
         "tools": {"type": "array", "items": {"type": "string", "enum": list(CHILD_TOOLS)},
                   "uniqueItems": True, "description": "Optional subset of read-only child tools."},
-        "max_steps": {"type": "integer", "minimum": 1, "maximum": MAX_STEPS},
+        "max_steps": {"type": "integer", "minimum": 1, "maximum": MAX_STEPS,
+                      "description": "Tool-enabled steps (default 4), followed by a final answer without tools."},
         "timeout_seconds": {"type": "number", "minimum": 0.05, "maximum": MAX_SECONDS},
     }, ["task"],
 )
@@ -128,7 +129,7 @@ async def spawn_subagent(runtime, turn, step, call, params, *, workspace=None):
     from .engine import Engine
 
     try:
-        task, max_steps, timeout, allowed = _parse(params)
+        task, tool_steps, timeout, allowed = _parse(params)
     except ValueError as exc:
         return "error", str(exc)
     sid = child_session_id(turn.sid, turn.number, step, call["call_id"])
@@ -144,7 +145,7 @@ async def spawn_subagent(runtime, turn, step, call, params, *, workspace=None):
     tools = ChildTools(workspace, SpillStore(runtime.root, sid), allowed)
     answer = None
     with store.exclusive(sid):
-        engine = Engine(store, runtime._provider(), tools, max_steps=max_steps,
+        engine = Engine(store, runtime._provider(), tools, max_steps=tool_steps + 1,
                         compact_tokens=runtime.compact_tokens, spill_chars=runtime.spill_chars,
                         policy=Policy("read-only", "never"))
         try:

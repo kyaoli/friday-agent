@@ -53,15 +53,26 @@ class SkillLibrary:
         root = Path(root) if root is not None else Path(__file__).with_name("builtin_skills")
         self._files: dict[str, Path] = {}
         self.metadata: dict[str, str] = {}
+        self.invalid = []
         for directory in (root, *extra_roots):
             # The first root wins. A workspace cannot change a bundled or user skill.
             local_names = set()
-            for path in sorted(Path(directory).absolute().glob("*/SKILL.md")):
+            base = Path(directory).absolute()
+            paths = sorted(base.glob("*/SKILL.md"))
+            for scope in sorted(base.glob("@*")):
+                if not scope.is_symlink() and scope.is_dir():
+                    paths.extend(sorted(scope.glob("*/SKILL.md")))
+            for path in paths:
                 if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
                     continue
-                name, description = _metadata(path)
+                try:
+                    name, description = _metadata(path)
+                except (OSError, ValueError, yaml.YAMLError):
+                    self.invalid.append(f"{path.relative_to(base)}: check file access and YAML name/description")
+                    continue
                 if name in local_names:
-                    raise ValueError("Skill names must be unique within a directory.")
+                    self.invalid.append(f"{path.relative_to(base)}: duplicate skill name")
+                    continue
                 local_names.add(name)
                 if name not in self._files:
                     self._files[name] = path
@@ -81,4 +92,6 @@ class SkillLibrary:
 
     @property
     def catalog(self) -> str:
-        return "\n".join(f"- {name}: {description}" for name, description in self.metadata.items())
+        lines = [f"- {name}: {description}" for name, description in self.metadata.items()]
+        lines.extend(f"Skipped {problem}" for problem in self.invalid)
+        return "\n".join(lines)

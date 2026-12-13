@@ -185,3 +185,22 @@ async def test_invalid_config_report_is_sanitized(tmp_path, monkeypatch):
     (tmp_path / "servers.json").write_text("{")
     async with tools.connected() as records:
         assert records[0]["status"] == "error" and "mcpServers" in records[0]["error"]
+
+
+async def test_workspace_install_rescans_scoped_skills_and_isolates_bad_headers(tmp_path):
+    workspace = WorkspaceTools(tmp_path / "project")
+    root = workspace.root / ".friday" / "skills"
+    assert "brief" not in AgentTools(workspace).skills.metadata
+    for folder in ("@publisher/brief", "broken"):
+        (root / folder).mkdir(parents=True)
+    (root / "broken/SKILL.md").write_text("---\nmetadata: author: invalid\n---\n")
+    body = "---\nname: brief\ndescription: Summarize news\n---\nRead the feed."
+    (root / "@publisher/brief/SKILL.md").write_text(body)
+    outside = tmp_path / "external/task"
+    outside.mkdir(parents=True)
+    (outside / "SKILL.md").write_text(body.replace("brief", "untrusted"))
+    (root / "@link").symlink_to(outside.parent, target_is_directory=True)
+    tools = AgentTools(workspace)
+    assert "Skipped broken/SKILL.md" in tools.skill_catalog
+    assert "untrusted" not in tools.skills.metadata
+    assert await tools.execute("load_skill", '{"name":"brief"}') == ("completed", body)

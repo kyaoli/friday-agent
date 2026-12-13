@@ -11,6 +11,7 @@ from math import isfinite
 from time import monotonic
 from typing import Protocol
 
+from .access import ShellGrant
 from .context import (
     CONTEXT_VERSION, DEFAULT_COMPACT_TOKENS, DEFAULT_SPILL_CHARS, MAX_TURN_CONTEXT_CHARS,
     CoreProfile, Rescue, Structured, derive_messages, micro_record, semantic_record,
@@ -22,10 +23,12 @@ from .projections import can_resume
 from .provider import Attempt, Provider, StreamFailure, classify_error
 from .spill import SpillStore
 from .store import Record, Store
+from .tools import LIMIT
 
 Emit = Callable[[dict], Awaitable[None]]
 TurnContext = Callable[[list[dict], list[dict]], Awaitable[str]]
 
+DEFAULT_TOOL_STEPS = 20
 _FINAL_ANSWER_INSTRUCTION = (
     "Host instruction for this step: the tool budget is exhausted. "
     "Do not output any tool calls or tool-call markers, even as text. "
@@ -56,7 +59,7 @@ class Tools(Protocol):
 
 
 class Policy(Protocol):
-    async def authorize(self, name: str, arguments: str, risk: str) -> tuple[bool, str]: ...
+    async def authorize(self, name: str, arguments: str, risk: str) -> tuple[bool, str | ShellGrant]: ...
 
 
 @dataclass
@@ -121,8 +124,9 @@ class Engine:
     def __init__(
         self, store: Store, provider: Provider, tools: Tools, *,
         policy: Policy | None = None, system_prompt: str | None = None, before_compact: Rescue | None = None,
-        max_steps: int = 12, max_attempts: int = 3, retry_delay: float = 0.25,
+        max_steps: int = DEFAULT_TOOL_STEPS + 1, max_attempts: int = 3, retry_delay: float = 0.25,
         model_timeout: float = 120, tool_timeout: float = 120, turn_timeout: float = 600,
+        shell_timeout: float | None = None,
         turn_context: TurnContext | None = None, memory_qa: int | None = None,
         compact_tokens: int = DEFAULT_COMPACT_TOKENS, spill_chars: int = DEFAULT_SPILL_CHARS,
         structured: Structured | None = None, initial_profile: CoreProfile | None = None,
@@ -132,7 +136,9 @@ class Engine:
             raise ValueError("Step and attempt limits must be positive; retry delay must be nonnegative.")
         if compact_tokens < 1 or spill_chars < 1:
             raise ValueError("Compaction and spill thresholds must be positive.")
-        if any(not isfinite(value) or value <= 0 for value in (model_timeout, tool_timeout, turn_timeout)):
+        if shell_timeout is None:
+            shell_timeout = tool_timeout
+        if any(not isfinite(value) or value <= 0 for value in (model_timeout, tool_timeout, turn_timeout, shell_timeout)):
             raise ValueError("Deadlines must be finite and positive.")
         if memory_qa is not None and (type(memory_qa) is not int or not 1 <= memory_qa <= 5):
             raise ValueError("Memory QA allows 1 to 5 history reads.")
@@ -154,6 +160,7 @@ class Engine:
         self.retry_delay = retry_delay
         self.model_timeout = model_timeout
         self.tool_timeout = tool_timeout
+        self.shell_timeout = shell_timeout
         self.turn_timeout = turn_timeout
 
     def _system_message(self):
@@ -170,19 +177,28 @@ class Engine:
     async def run(self, sid: str, prompt: str | None, emit: Emit | None = None) -> str:
         """Run new input or resume an unfinished exchange without retransmitting old calls."""
         events = self.store.events(sid)
-        previous = next((e["data"] for e in reversed(events) if e["type"] == "turn/start"), {})
+        starts = [e["data"] for e in events if e["type"] == "turn/start"]
+        previous = starts[-1] if starts else {}
         if events and previous and not any(e["type"] == "turn/end" and e["data"]["turn"] == previous["turn"]
                                            for e in events):
             raise ValueError("Repair the unfinished turn under the session lease before running.")
         qa_budget = self.memory_qa
         origin = {"ledger_version": 2}
+        workspace = getattr(self.tools, "workspace", self.tools)
+        if getattr(workspace, "root", None) is not None:
+            origin["workspace"] = str(workspace.root)
+            # Older sessions could change directories without updating their initial rules.
+            # Bind a fresh snapshot to the opening batch, including on confirmed resumes.
+            if previous:
+                binding = next((start for start in reversed(starts) if "standing_rules" in start), starts[0])
+                if binding.get("workspace") != origin["workspace"]:
+                    origin["standing_rules"] = standing_rules(self.store.path.parent, workspace.root)
         opening: list[Record] = []
         if prompt is None:
             if not can_resume(events):
                 raise ValueError("Session has no unfinished task to resume.")
             origin["resumed_from"] = previous["turn"]
-            root = next(e["data"] for e in reversed(events)
-                        if e["type"] == "turn/start" and "resumed_from" not in e["data"])
+            root = next(start for start in reversed(starts) if "resumed_from" not in start)
             qa_budget = root.get("qa_tool_budget", qa_budget)
         else:
             if not isinstance(prompt, str) or not prompt.strip():
@@ -222,6 +238,11 @@ class Engine:
             raise
         raise AssertionError("The final step must return a terminal status.")
 
+    def _approval_cutoff(self, turn):
+        # Keep the hard turn deadline, but leave time to summarize after waiting for consent.
+        reserve = min(self.model_timeout, self.turn_timeout / 5) if turn.qa_budget is None else 0
+        return turn.deadline.when() - reserve
+
     async def _step(self, turn: _Turn, step: int) -> str | None:
         previous = next((e["data"] for e in reversed(turn.events) if e["type"] == "step/end"), {})
         reactive = previous.get("turn") == turn.number and previous["status"] == "context_overflow"
@@ -231,8 +252,20 @@ class Engine:
         messages = derive_messages(turn.events)
         context = await self.turn_context(turn.events, deepcopy(messages)) if self.turn_context and not reactive else ""
         budget, search_attempted, force_search = self._qa_state(turn)
-        answer_only = budget is not None and (budget <= 0 or step >= self._step_limit(turn))
-        hint = _FINAL_ANSWER_INSTRUCTION if answer_only else _REPEAT_HINT if _repeats_tool(turn.logical_events()) else ""
+        # The last request is reserved for synthesis, within the caller's total cap.
+        remaining = self._step_limit(turn) - step
+        time_low = budget is None and asyncio.get_running_loop().time() >= self._approval_cutoff(turn)
+        answer_only = time_low or remaining == 0 or (budget is not None and budget <= 0)
+        if answer_only:
+            hint = _FINAL_ANSWER_INSTRUCTION
+            if budget is None:
+                hint += " State any unresolved questions or unverified results explicitly."
+        else:
+            hint = _REPEAT_HINT if _repeats_tool(turn.logical_events()) else ""
+            if budget is None and remaining <= 3:
+                hint = (f"Host notice: {remaining} tool-enabled {'step' if remaining == 1 else 'steps'} left "
+                        f"including this one, then a final answer without tools. "
+                        f"Batch independent reads or answer now. {hint}").rstrip()
         suffix = ("\n\n" if context else "") + hint if hint else ""
         slot = context[:MAX_TURN_CONTEXT_CHARS - len(suffix)] + suffix
 
@@ -406,9 +439,18 @@ class Engine:
         timing = {"started_at": None, "tool_ms": 0}
         child = name == "spawn_subagent" and call.get("child_session_id")
         try:
-            async with asyncio.timeout(self.tool_timeout), (self.subagent_slots if child else nullcontext()):
+            cutoff = self._approval_cutoff(turn)
+            if asyncio.get_running_loop().time() >= cutoff:
+                raise TimeoutError
+            async with asyncio.timeout_at(min(cutoff, asyncio.get_running_loop().time() + self.tool_timeout)):
                 allowed, reason = await self._authorize(call)
-                if allowed is True:
+            if allowed is True:
+                if isinstance(reason, ShellGrant):
+                    call = {**call, "shell_grant": reason}
+                timeout = self.shell_timeout if name == "run_shell" else self.tool_timeout
+                async with asyncio.timeout(timeout), (self.subagent_slots if child else nullcontext()):
+                    if asyncio.get_running_loop().time() >= cutoff:
+                        raise TimeoutError
                     timing["started_at"] = datetime.now(UTC).isoformat()
                     started = monotonic()
                     execute_call = getattr(self.tools, "execute_call", None)
@@ -421,18 +463,26 @@ class Engine:
                             raise TypeError("Invalid tool result")
                     finally:
                         timing["tool_ms"] = round((monotonic() - started) * 1000, 3)
-                else:
-                    status, content = "denied", str(reason)[:512] or "Host policy denied this tool call."
+            else:
+                status, content = "denied", str(reason)[:512] or "Host policy denied this tool call."
         except TimeoutError:
-            status, content = "timeout", ("Tool execution timed out. Its outcome is unknown."
-                                          if timing["started_at"] else "Tool timed out before dispatch.")
+            status = "timeout"
+            if timing["started_at"]:
+                content = "Tool execution timed out. Its outcome is unknown."
+            elif asyncio.get_running_loop().time() >= cutoff:
+                content = "Turn time reserved for the final answer. Tool did not run."
+            elif child:
+                content = "Child timed out before dispatch."
+            else:
+                content = "Authorization timed out. Tool did not run. Do not repeat this request without user input."
         except Exception:
             status, content = "error", "Tool execution failed unexpectedly. Check workspace state."
         if timing["started_at"] and (child or grouped):
             timing["ended_at"] = datetime.now(UTC).isoformat()
 
         spill = {}
-        if (timing["started_at"] and name not in {"read_spill", "session_search"} and len(content) > self.spill_chars
+        large = len(content) > self.spill_chars or (name == "run_shell" and len(content.encode()) > LIMIT)
+        if (large and timing["started_at"] and name not in {"read_spill", "session_search"}
                 and not (name == "read_session" and turn.qa_budget is not None)):
             try:
                 content, metadata = SpillStore(self.store.path.parent, turn.sid).put(content, self.spill_chars)
@@ -452,10 +502,4 @@ class Engine:
                 results = [await self._execute_one(turn, step, calls[index])]
             await turn.append(results)
             index = end
-        closing = [("step/end", {"step": step, "status": "completed"})]
-        status = None
-        if step >= self._step_limit(turn):
-            status = "step_limit"
-            closing.append(("turn/end", {"status": status}))
-        await turn.append(closing)
-        return status
+        await turn.append([("step/end", {"step": step, "status": "completed"})])

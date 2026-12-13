@@ -62,3 +62,16 @@ async def test_invalid_and_large_inputs(workspace):
     (workspace.root / "large").write_bytes(b"x" * (LIMIT + 1))
     with pytest.raises(ValueError):
         workspace.read_file("large")
+
+
+async def test_line_ranges_are_inclusive_and_bounded(workspace):
+    path = workspace.root / "source"
+    path.write_bytes("一\r\n二\r\n三\n".encode() + b"x" * LIMIT)
+    args = {"path": "source", "start_line": 2, "end_line": 3}
+    assert await workspace.execute("read_file", json.dumps(args)) == ("completed", "二\r\n三\n")
+    assert workspace.read_file("source", end_line=1) == "一\r\n"
+    assert workspace.read_file("source", start_line=4) == "x" * LIMIT
+    assert workspace.read_file("source", start_line=5) == ""
+    for start, end in [(0, 3), (True, 1), (2, 1), (1, 4)]:
+        with pytest.raises(ValueError):
+            workspace.read_file("source", start, end)

@@ -7,25 +7,35 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
-
-from dotenv import dotenv_values
+import termios
 
 from .projections import stats, trajectory
 from .replay import read_session_events, replay
-from .runtime import Runtime
+from .runtime import ResumeUnavailable, Runtime, data_root
+from .sandbox import SANDBOXES
 from .store import BusyError
+from .tui.sessions import name_session, resolve, sessions
 
 MODES = ("read-only", "workspace-write", "full-access")
-HELP = "/help  /new  /sessions  /mode <mode>  /compact  /trace  /stats  /replay  /observe  /quit"
+FULL_ACCESS_PROMPT = (
+    "Enable full-access?",
+    "Commands and file tools can read secrets and change or delete files outside the workspace. "
+    "MCP tools can change external services.",
+    "No sandbox or tool approvals until you change modes or exit, including across chats.",
+)
+NO_INTERRUPTED_TASK = "No interrupted task. Type a new message to keep chatting."
+HELP = ("/help  /new  /sessions  /resume <title|ID>  /switch <title|ID>  /continue  /mode <mode>  "
+        "/workspace  /compact  /trace  /stats  /replay  /observe  /quit")
 
 
 def parser():
     p = argparse.ArgumentParser(prog="friday", description="Local event-sourced agent")
     p.add_argument("--data-dir", type=Path)
-    p.add_argument("--workspace", type=Path, help="default is a private workspace per session")
-    p.add_argument("--mode", choices=MODES, default="workspace-write")
+    p.add_argument("--workspace", help="override FRIDAY_WORKSPACE (default: ~/workspace/friday)")
+    p.add_argument("--mode", choices=MODES, default="workspace-write",
+                   help="full-access explicitly disables the sandbox and per-tool approvals")
     p.add_argument("--approval", choices=("ask", "never"), default="ask")
-    p.add_argument("--sandbox", choices=("landlock", "none"), default="landlock")
+    p.add_argument("--sandbox", choices=SANDBOXES, help="override FRIDAY_SANDBOX (default: auto)")
     p.add_argument("--model")
     p.add_argument("--theme", choices=("auto", "light", "dark"))
     p.add_argument("--plain", action="store_true", help="use the line-oriented chat interface")
@@ -49,12 +59,12 @@ def parser():
     group.add_argument("-s", "--session")
     cmd.add_argument("words", nargs="+", metavar="PROMPT")
     cron = commands.add_parser("cron").add_subparsers(dest="action", required=True)
-    cmd = cron.add_parser("add")
+    cmd = cron.add_parser("add", description="Bind a job to this workspace. Run cron serve in the same directory.")
     cmd.add_argument("session")
     cmd.add_argument("prompt")
     schedule = cmd.add_mutually_exclusive_group(required=True)
-    schedule.add_argument("--delay", type=float, metavar="SECONDS")
-    schedule.add_argument("--cron", metavar="EXPRESSION")
+    schedule.add_argument("--delay", type=float, metavar="SECONDS", help="Run once after this delay.")
+    schedule.add_argument("--cron", metavar="EXPRESSION", help="UTC: minute hour day month weekday (Sunday 0 or 7).")
     cron.add_parser("delete").add_argument("job")
     for name in ("list", "tick", "serve"):
         cron.add_parser(name)
@@ -65,14 +75,28 @@ def show(value):
     print(json.dumps(value, ensure_ascii=False, indent=2))
 
 
-def confirm(name, arguments, reason):
+async def confirm(name, arguments, reason):
     if not sys.stdin.isatty():
         return False
     print(f"[approval] {name} {arguments}\n{reason}", file=sys.stderr)
+    print("Allow this action? [y/N] ", end="", file=sys.stderr, flush=True)
+
+    # A terminal in canonical mode becomes readable on Enter or EOF. Leaving
+    # input() in a worker thread would steal the next line after a timeout.
+    fd = sys.stdin.fileno()
+    loop = asyncio.get_running_loop()
+    ready = asyncio.Event()
+    loop.add_reader(fd, ready.set)
     try:
-        return input("Allow this action? [y/N] ").strip().lower() in {"y", "yes"}
-    except (EOFError, KeyboardInterrupt):
-        return False
+        await ready.wait()
+        answer = os.read(fd, 4096)
+        return answer.endswith(b"\n") and answer.strip().lower() in {b"y", b"yes"}
+    except asyncio.CancelledError:
+        termios.tcflush(fd, termios.TCIFLUSH)
+        print(file=sys.stderr)
+        raise
+    finally:
+        loop.remove_reader(fd)
 
 
 async def emit(frame):
@@ -91,15 +115,19 @@ async def stream(rt, sid, prompt, mode):
     print(f"[session] {sid}", file=sys.stderr, flush=True)
     status = await rt.run_turn(sid, prompt, mode=mode, emit=emit)
     print()
-    if status != "completed":
+    if status == "completed":
+        await name_session(rt, sid)
+    else:
         print(f"[{status}]", file=sys.stderr)
     return int(status != "completed")
 
 
 async def chat(rt, sid, mode):
     sid = sid or rt.store.create_session()["id"]
-    rt.store.events(sid)
-    print(f"Friday · {sid} · {mode}\n{HELP}")
+    events = rt.store.events(sid)
+    print(f"Friday · {sid} · {mode} · {rt.workspace}\n{HELP}")
+    if warning := rt.workspace_warning(sid, events):
+        print(warning)
     while True:
         try:
             line = input("friday> ").strip()
@@ -119,11 +147,40 @@ async def chat(rt, sid, mode):
             elif cmd == "/new":
                 sid = rt.store.create_session()["id"]
                 print(sid)
+            elif cmd == "/workspace":
+                if arg:
+                    raise ValueError("Usage: /workspace")
+                effective = "read-only" if rt.store.memory_mode(sid) == "read_only" else mode
+                print(f"Workspace: {rt.workspace}\nSource: {rt.workspace_source}\nMode: {effective}")
             elif cmd == "/sessions":
-                show(rt.store.list_sessions())
+                show([vars(s) for s in sessions(rt.store).values()])
+            elif cmd in ("/resume", "/switch"):
+                from .tui.render import clean
+                from .tui.state import Transcript
+
+                if not arg.strip():
+                    raise ValueError(f"Usage: {cmd} ID")
+                history = Transcript(resolve(sessions(rt.store), arg.strip()))
+                events = rt.store.events(history.sid)
+                history.reconcile(events)
+                sid = history.sid
+                print(f"[session] {sid}")
+                for block in history.blocks:
+                    if block.kind in ("user", "assistant"):
+                        print(f"{block.title}: {clean(block.text)}")
+                if warning := rt.workspace_warning(sid, events):
+                    print(warning)
+            elif cmd == "/continue":
+                if arg:
+                    raise ValueError("Usage: /continue")
+                await stream(rt, sid, None, mode)
             elif cmd == "/mode":
-                if arg in MODES:
-                    mode = arg
+                if rt.store.memory_mode(sid) == "read_only":
+                    print("Child session · read-only")
+                    continue
+                if arg in MODES and arg != mode:
+                    if arg != "full-access" or await confirm(*FULL_ACCESS_PROMPT):
+                        mode = arg
                 print(f"Mode {mode}. Choices: {', '.join(MODES)}")
             elif cmd == "/observe":
                 show(await rt.observe(sid))
@@ -133,6 +190,8 @@ async def chat(rt, sid, mode):
                 show({"/trace": trajectory, "/stats": stats, "/replay": replay}[cmd](rt.store.events(sid)))
             else:
                 print(HELP)
+        except ResumeUnavailable:
+            print(NO_INTERRUPTED_TASK)
         except (ValueError, KeyError, BusyError, OSError) as exc:
             print(str(exc), file=sys.stderr)
 
@@ -140,9 +199,7 @@ async def chat(rt, sid, mode):
 async def dispatch(args):
     command = args.command or "chat"
     if command in {"trace", "stats", "replay"}:
-        directory = (args.data_dir or os.getenv("FRIDAY_DATA_DIR") or
-                     dotenv_values(Path.cwd() / ".env", interpolate=False).get("FRIDAY_DATA_DIR") or ".friday")
-        events = read_session_events(Path(directory) / "sessions.sqlite3", args.session)
+        events = read_session_events(data_root(args.data_dir) / "sessions.sqlite3", args.session)
         result = {"trace": trajectory, "stats": stats, "replay": replay}[command](events)
         if command == "replay" and args.check:
             keys = ("verified", "event_count", "recorded_requests_checked", "tool_results_replayed", "projection_sha256")
@@ -158,6 +215,8 @@ async def dispatch(args):
     rt = Runtime(args.data_dir, workspace=args.workspace, mode=args.mode, approval=args.approval,
                  sandbox=args.sandbox, model=args.model, handler=ui.confirm if ui else confirm)
     try:
+        if command in {"chat", "run", "resume"} or (command == "cron" and args.action in {"tick", "serve"}):
+            rt.prepare_workspace()
         if command == "new":
             print(rt.store.create_session()["id"])
         elif command == "list":
@@ -177,6 +236,8 @@ async def dispatch(args):
                 if not prompt:
                     raise ValueError("Supply a prompt.")
                 sid = sid or rt.store.create_session()["id"]
+            if prompt is not None and (warning := rt.workspace_warning(sid, rt.store.events(sid))):
+                print(warning, file=sys.stderr)
             return await stream(rt, sid, prompt, args.mode)
         elif command == "observe":
             show(await rt.observe(args.session))

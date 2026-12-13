@@ -194,7 +194,7 @@ async def _runtime_probe(target, cutoff, profile, receipts):
         if rules.is_file():
             shutil.copyfile(rules, root / rules.name)
         provider = _ScriptedProvider()
-        runtime = Runtime(root, provider=provider, model=provider.model)
+        runtime = Runtime(root, provider=provider, model=provider.model, workspace=root / "probe-workspace")
         try:
             sid = runtime.store.create_session(history_cutoff=cutoff)["id"]
             base = standing_rules(root, runtime.workspace_for(sid)) or None

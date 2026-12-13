@@ -13,11 +13,13 @@ from uuid import uuid4
 from .memory import blocked_memory_sources
 from .tools import FILE_FLAGS, _tool, open_directory
 
-MAX_READ = 2048
+DEFAULT_READ = 4096
+MAX_READ = 8192
 READ_SPILL_SCHEMA = _tool(
-    "read_spill", "Read part of a large tool result from this session by handle. Offsets count Unicode characters.",
+    "read_spill", "Read part of a large tool result from this session by handle. Offsets count Unicode characters. "
+    "Read only needed ranges; batch independent ranges in one step rather than paging serially.",
     {"handle": {"type": "string"}, "offset": {"type": "integer", "minimum": 0},
-     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_READ}}, ["handle"],
+     "limit": {"type": "integer", "minimum": 1, "maximum": MAX_READ, "default": DEFAULT_READ}}, ["handle"],
 )
 
 
@@ -52,7 +54,7 @@ class SpillStore:
         message = json.dumps({"read_spill": handle, "chars": len(content), "preview": preview}, ensure_ascii=False)
         return message, meta
 
-    def read(self, handle: str, offset: int = 0, limit: int = 1024) -> str:
+    def read(self, handle: str, offset: int = 0, limit: int = DEFAULT_READ) -> str:
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= MAX_READ:
             raise ValueError(f"Expected a nonnegative character offset and a limit of 1 to {MAX_READ}.")
         if isinstance(handle, str) and re.fullmatch(r"event_[1-9]\d{0,15}", handle, re.ASCII):

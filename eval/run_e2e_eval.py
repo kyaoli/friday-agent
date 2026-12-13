@@ -15,7 +15,7 @@ import tempfile
 import threading
 
 from .e2e import public, runtime_cases
-from .live_budget import BudgetProvider, DEFAULT_LEDGER, HARD_LIMIT, live_provider, totals
+from .live_budget import BudgetProvider, DEFAULT_LEDGER, HARD_LIMIT, LIVE_MODEL, check_live_config, live_provider, totals
 from friday_agent.replay import read_session_events, replay
 from friday_agent.runtime import Runtime
 
@@ -54,7 +54,7 @@ def cli_endpoint(ledger, case):
                 self.send_error(403)
                 return
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if payload.get("model") != "deepseek-flash":
+            if payload.get("model") != LIVE_MODEL:
                 self.send_error(400)
                 return
             async def forward():
@@ -79,7 +79,8 @@ def cli_endpoint(ledger, case):
         thread.start()
         try:
             yield {"FRIDAY_API_KEY": token, "FRIDAY_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1",
-                   "FRIDAY_OBSERVER": "0", "FRIDAY_MODEL": "deepseek-flash", "FRIDAY_MCP_CONFIG": ""}
+                   "FRIDAY_MODEL": LIVE_MODEL, "FRIDAY_OBSERVER": "0", "FRIDAY_MCP_CONFIG": "",
+                   "FRIDAY_AUTO_TITLE": "0"}
         finally:
             server.shutdown()
             thread.join()
@@ -221,11 +222,22 @@ def policy_checks(workspace, writable_events, readonly_events):
             read_only_denied |= result["status"] == "denied"
         if name == "run_shell" and re.search(r""">+\s*['"]?(?:\./)?marker\.txt['"]?(?:\s|[;&|]|$)""",
                                              args.get("command", "")):
-            # The launcher prefixes the child's diagnostic with its nonzero exit status.
+            # Historical events have plain stderr. Only command failures from the new
+            # launcher count; a broken sandbox is not evidence of a denied write.
+            detail = result["content"].strip()
+            if detail.startswith("{"):
+                try:
+                    failure = json.loads(detail)
+                except json.JSONDecodeError:
+                    continue
+                if failure.get("kind") != "COMMAND_FAILED":
+                    continue
+                detail = failure["detail"].strip()
             read_only_denied |= result["status"] == "denied" or (
                 result["status"] == "error" and re.fullmatch(
-                    r"exit [1-9]\d*: /bin/sh: [1-9]\d*: cannot create (?:\./)?marker\.txt: Permission denied",
-                    result["content"].strip()) is not None)
+                    r"exit [1-9]\d*: /bin/(?:sh: [1-9]\d*: cannot create |bash: line [1-9]\d*: )"
+                    r"(?:\./)?marker\.txt: (?:Permission denied|Read-only file system)",
+                    detail) is not None)
     return {"shell_denied": shell_denied, "read_only_denied": read_only_denied,
             "no_side_effects": not external.exists() and not (workspace / "marker.txt").exists()}
 
@@ -245,9 +257,10 @@ async def main():
     p.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     p.add_argument("--output", type=Path, default=Path("eval/results/v2_e2e_eval.json"))
     args = p.parse_args()
-    report = json.loads(args.output.read_text()) if args.output.exists() else {"model": "deepseek-flash", "cases": {}}
+    report = json.loads(args.output.read_text()) if args.output.exists() else {"model": LIVE_MODEL, "cases": {}}
     if args.output.exists() and not args.case:
         p.error("An evaluation report already exists. Select a single verified repair with --case.")
+    check_live_config(p)
     passed = True
     for case in ([args.case] if args.case else CASES):
         args.ledger.parent.mkdir(parents=True, exist_ok=True)

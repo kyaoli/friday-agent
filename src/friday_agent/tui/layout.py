@@ -1,7 +1,8 @@
 """Terminal layout and input bindings. All output passes through one renderer."""
 
+from base64 import b64encode
 from dataclasses import replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from time import monotonic
 
 from prompt_toolkit.application import Application
@@ -18,6 +19,7 @@ from prompt_toolkit.layout import (
 from prompt_toolkit.layout.controls import UIContent, UIControl
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
+from prompt_toolkit.mouse_events import MouseButton, MouseEventType
 from prompt_toolkit.styles import DynamicStyle
 from prompt_toolkit.widgets import TextArea
 from rich.text import Text
@@ -37,14 +39,59 @@ class Viewport(UIControl):
     def __init__(self, ui, modal=False):
         self.ui = ui
         self.modal = modal
-        self.start = 0
         self.height = 1
         self.maximum = 0
+        self.visible = []
+        self.drag = None
 
     def is_focusable(self):
         return self.modal
 
+    def mouse_handler(self, event):
+        if self.modal or event.button != MouseButton.LEFT:
+            return NotImplemented
+        point = (event.position.y, event.position.x)
+        if event.event_type == MouseEventType.MOUSE_DOWN:
+            self.drag = (point, point)
+        elif self.drag and event.event_type == MouseEventType.MOUSE_MOVE:
+            self.drag = (self.drag[0], point)
+        elif self.drag and event.event_type == MouseEventType.MOUSE_UP:
+            anchor, _ = self.drag
+            self.drag = None
+            if anchor != point:
+                _, text = self.selection(anchor, point)
+                if text.strip():
+                    # OSC 52 targets the terminal's clipboard, including over SSH.
+                    output = self.ui.application.output
+                    payload = b64encode(text.encode()).decode("ascii")
+                    output.write_raw(f"\x1b]52;c;{payload}\x07")
+                    output.flush()
+                    self.ui.notice("Copy sent to terminal · F4 for native selection")
+        else:
+            return NotImplemented
+
+    def selection(self, anchor, point):
+        (top, left), (bottom, right) = sorted((anchor, point))
+        lines = self.visible.copy()
+        selected = []
+        for row in range(top, bottom + 1):
+            # prompt_toolkit has already converted terminal cells to character indices.
+            chars = [(style, c) for style, text in lines[row] for c in text]
+            start = left if row == top else 0
+            stop = right + 1 if row == bottom else len(chars)
+            chunk = chars[start:stop]
+            selected.append("".join(c for _, c in chunk).rstrip())
+            chars[start:stop] = [(style + " reverse", c) for style, c in chunk]
+            lines[row] = chars
+        return lines, "\n".join(selected)
+
     def create_content(self, width, height):
+        # Keep the text under the pointer stable during streamed replies.
+        if self.drag and self.size == (width, height) and not self.ui.approval:
+            lines = self.visible if self.drag[0] == self.drag[1] else self.selection(*self.drag)[0]
+            return UIContent(get_line=lines.__getitem__, line_count=len(lines), show_cursor=False)
+        self.drag = None
+        self.size = (width, height)
         ui = self.ui
         lines = []
         if self.modal and ui.approval:
@@ -55,7 +102,7 @@ class Viewport(UIControl):
                 lines.extend(split_lines(fragments(Text(clean(value)), max(1, width), ui.palette)))
         elif not self.modal:
             if not ui.state.seq and not ui.state.blocks and not ui.state.draft:
-                welcome = Text(clean(ui.rt.workspace_for(ui.state.sid)) + "\n", style=ui.palette.fg)
+                welcome = Text("Session  " + ui.state.sid[:10] + "\n", style=ui.palette.fg)
                 welcome.append(f"{clean(ui.rt.model)}  ·  {ui.effective_mode}  ·  {ui.theme_choice}", ui.palette.accent)
                 welcome.append("\nShift+Tab mode · / commands · F3 theme · Ctrl+O tools · F2 header", ui.palette.muted)
                 card = Panel(welcome, title="Friday", title_align="left", border_style=ui.palette.border,
@@ -75,12 +122,19 @@ class Viewport(UIControl):
                 lines.extend(split_lines(render(draft, max(1, width), palette=ui.palette)))
         self.height = max(1, height)
         self.maximum = max(0, len(lines) - self.height)
-        offset = ui.modal_scroll if self.modal else ui.scroll
-        self.start = min(self.maximum, offset) if offset is not None else self.maximum
-        visible = lines[self.start:self.start + self.height] or [[]]
-        return UIContent(get_line=lambda n: visible[n], line_count=len(visible), show_cursor=False)
+        start = self.start
+        visible = lines[start:start + self.height] or [[]]
+        self.visible = visible
+        return UIContent(get_line=visible.__getitem__, line_count=len(visible), show_cursor=False)
+
+    @property
+    def start(self):
+        # Several wheel ticks can arrive before the next render.
+        offset = self.ui.modal_scroll if self.modal else self.ui.scroll
+        return self.maximum if offset is None else min(self.maximum, offset)
 
     def move(self, lines):
+        self.drag = None
         target = max(0, min(self.maximum, self.start + lines))
         if self.modal:
             self.ui.modal_scroll = target
@@ -119,12 +173,14 @@ def build(ui, history):
         return Window(FormattedTextControl(text), height=1, style="class:" + style, wrap_lines=False)
 
     def activity():
+        if ui.select_text:
+            return "  Drag to select text · F4 to restore wheel scrolling"
         if ui.feedback_until > monotonic():
             return "  " + clean(ui.feedback)
         if ui.scroll is not None:
             return "  ↑ Scrolled · PgDn to jump to bottom"
         if not ui.task:
-            return "  Alt+Enter newline  ·  Ctrl+O tool details"
+            return "  Alt+Enter newline  ·  Drag to copy  ·  F4 native selection  ·  Ctrl+O tools"
         elapsed = max(0, monotonic() - ui.started)
         spinner = "◐◓◑◒"[int(elapsed * 6) % 4]
         label = ui.state.activity if ui.operation == "Turn" else ui.operation
@@ -133,8 +189,9 @@ def build(ui, history):
     def footer():
         mode = ui.effective_mode
         pill = " " + mode + " "
-        fields = ["⇧Tab", ui.state.sid[:10], "sandbox " + ui.rt.sandbox, "approval " + ui.rt.policy.approval,
-                  clean(ui.rt.model), ui.state.activity if ui.task else "Idle", f"{ui.totals['turns']} turns"]
+        turns = ui.totals["turns"]
+        fields = ["⇧Tab", ui.state.sid[:10], "sandbox " + ui.sandbox_label, "approval " + ui.approval_label,
+                  clean(ui.rt.model), ui.state.activity if ui.task else "Idle", "1 turn" if turns == 1 else f"{turns} turns"]
         if ui.totals["usage_samples"]:
             fields.append(f"{ui.totals['total_tokens']} tokens")
         while fields and get_cwidth(pill + "  " + " · ".join(fields)) > width():
@@ -154,7 +211,11 @@ def build(ui, history):
         cmd, space, arg = line.partition(" ")
         definition = DEFINITIONS.get(cmd)
         choice = state.current_completion if state else None
-        complete_line = definition and ((not space and definition.args != "ID") or arg in completer.arguments(cmd))
+        needs_session = cmd in ("/resume", "/switch")
+        complete_line = definition and not needs_session and (not space or arg in completer.arguments(cmd))
+        if execute_exact and needs_session and (arg or choice):
+            ui.submit()
+            return
         if execute_exact and complete_line and (choice is None or buffer.text == line):
             ui.submit()
             return
@@ -215,6 +276,25 @@ def build(ui, history):
         elif not ui.approval:
             ui.editor.buffer.delete()
 
+    def wheel(up):
+        (modal if ui.approval else transcript).move(-3 if up else 3)
+
+    def mouse_handler(control, original, event):
+        if transcript.drag and (control is not transcript or event.button != MouseButton.LEFT):
+            transcript.drag = None
+            ui.invalidate()
+        if event.event_type in (MouseEventType.SCROLL_UP, MouseEventType.SCROLL_DOWN):
+            wheel(event.event_type == MouseEventType.SCROLL_UP)
+        elif not ui.approval:
+            return original(event)
+        else:
+            return NotImplemented
+
+    @kb.add("<scroll-up>")
+    @kb.add("<scroll-down>")
+    def scroll_without_position(event):
+        wheel(event.key_sequence[-1].key == "<scroll-up>")
+
     @kb.add("pageup")
     @kb.add("pagedown")
     def page(event):
@@ -230,6 +310,11 @@ def build(ui, history):
     @kb.add("c-o", filter=~pending)
     def details(event):
         ui.expanded = not ui.expanded
+
+    @kb.add("f4")
+    def toggle_selection(event):
+        transcript.drag = None
+        ui.select_text = not ui.select_text
 
     @kb.add("f2", filter=~pending)
     def header(event):
@@ -262,16 +347,28 @@ def build(ui, history):
                                                 HSplit([ui.modal, bar(decisions)]),
                                                 Window(width=1, char="│", style="class:approval")]),
                                         bar(lambda: edge("╰", "╯"), "approval")]), pending)
+    def header_text():
+        path = clean(ui.rt.workspace)
+        title = clean(ui.sessions[ui.state.sid].title or "New session")
+        label = f"  FRIDAY   ·   {path}"
+        if get_cwidth(label) > width():
+            label = "  FRIDAY   ·   …/" + clean(ui.rt.workspace.name)
+        return f"{label}   ·   {title}"
+
     root = HSplit([
-        ConditionalContainer(bar("  FRIDAY   /   Agent workspace", "header"), Condition(lambda: ui.header)),
+        ConditionalContainer(bar(header_text, "header"), Condition(lambda: ui.header)),
         Window(transcript), pane, bar(activity),
         Window(height=1, char="─", style="class:input-rule"), ui.editor,
         Window(height=1, char="─", style="class:input-rule"),
         CompletionsMenu(max_height=10, scroll_offset=1, extra_filter=~pending),
         bar(footer, "footer"),
     ])
-    app = Application(layout=Layout(root, focused_element=ui.editor), key_bindings=kb,
-                      full_screen=True, mouse_support=False, input=ui.input, output=ui.output,
+    layout = Layout(root, focused_element=ui.editor)
+    for control in layout.find_all_controls():
+        control.mouse_handler = partial(mouse_handler, control, control.mouse_handler)
+    app = Application(layout=layout, key_bindings=kb,
+                      full_screen=True, mouse_support=Condition(lambda: not ui.select_text),
+                      input=ui.input, output=ui.output,
                       min_redraw_interval=0.05, style=DynamicStyle(lambda: ui.palette.style))
     app.timeoutlen = 0.25
     return app

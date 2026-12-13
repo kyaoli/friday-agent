@@ -25,6 +25,27 @@ def fixture(tmp_path):
     return store, store.create_session()["id"], WorkspaceTools(tmp_path / "workspace")
 
 
+async def test_workspace_rules_rebind_across_compaction_and_replay(tmp_path):
+    store, sid, first = fixture(tmp_path)
+    profile = {"agents-md": "", "observational-memory": "Frozen archive", "observation_sources": []}
+    first.write_file("AGENTS.md", "Project A")
+    second = WorkspaceTools(tmp_path / "second")
+    second.write_file("AGENTS.md", "Project B")
+    model = ScriptedProvider(reply("one"), reply("two"), reply("three"), reply("four"))
+    with store.exclusive(sid):
+        await Engine(store, model, first, initial_profile=lambda: profile).run(sid, "a" * 5000)
+        await Engine(store, model, second, compact_tokens=1).run(sid, "second")
+        second.write_file("AGENTS.md", "Edited rules")
+        await Engine(store, model, second).run(sid, "third")
+        await Engine(store, model, WorkspaceTools(tmp_path / "empty")).run(sid, "fourth")
+    a, b, again, empty = [r["messages"][0]["content"] for r in model.requests]
+    assert "Project A" in a and b == a.replace("Project A", "Project B") == again
+    assert empty == SYSTEM_STATIC + "\n<observational-memory>\nFrozen archive\n</observational-memory>"
+    events = store.events(sid)
+    assert any(event["type"] == "compaction/summary" for event in events)
+    assert [r["request"] for r in replay(events)["requests"]] == model.requests
+
+
 async def test_static_prefix_ephemeral_step_slots_and_history_pruning(tmp_path):
     store, sid, tools = fixture(tmp_path)
     tools.write_file("notes.txt", "observed")
@@ -61,6 +82,23 @@ async def test_static_prefix_ephemeral_step_slots_and_history_pruning(tmp_path):
         replay(damaged)
 
 
+@pytest.mark.parametrize("length", [10000, 16384, 16385])
+async def test_default_spill_boundary(tmp_path, length):
+    store, sid, tools = fixture(tmp_path)
+    text = "文" * length
+    tools.write_file("notes.txt", text)
+    model = ScriptedProvider(user_call(), reply("done"))
+    with store.exclusive(sid):
+        assert await Engine(store, model, tools).run(sid, "inspect") == "completed"
+    events = store.events(sid)
+    assert stats(events).get("spills", 0) == int(length > 16384)
+    result = model.requests[1]["messages"][-1]["content"]
+    if length <= 16384:
+        assert result == text
+    else:
+        assert json.loads(result)["chars"] == length
+
+
 async def test_spill_unicode_scope_and_offline_playback_after_file_removal(tmp_path):
     store, sid, tools = fixture(tmp_path)
     content = ("样🙂\r\n" * 6000) + "sensitive-tail"
@@ -75,6 +113,10 @@ async def test_spill_unicode_scope_and_offline_playback_after_file_removal(tmp_p
     assert content.startswith(preview["preview"]) and len(result["content"]) < 240
     assert "sensitive-tail" not in str(events) and stats(events)["spills"] == 1
     artifact = SpillStore(tmp_path, sid)
+    assert artifact.read(meta["handle"]) == content[:4096]
+    assert artifact.read(meta["handle"], 1, 8192) == content[1:8193]
+    with pytest.raises(ValueError):
+        artifact.read(meta["handle"], 0, 8193)
     assert artifact.read(meta["handle"], 5000, 19) == content[5000:5019]
     assert artifact.read(meta["handle"], 999999, 1) == ""
     with pytest.raises(ValueError, match="unavailable"):
@@ -92,7 +134,7 @@ def test_spill_bounds_symlinks_and_child_scope(tmp_path):
     preview, meta = child.put("\x01" * 500, 100)
     assert len(json.dumps(json.loads(preview)["preview"])) - 2 <= 50
     handle = meta["handle"]
-    for offset, limit in [(-1, 2), (True, 2), (1, 2049), (1, 0)]:
+    for offset, limit in [(-1, 2), (True, 2), (1, 8193), (1, 0)]:
         with pytest.raises(ValueError):
             child.read(handle, offset, limit)
     with pytest.raises(ValueError):
@@ -244,7 +286,7 @@ async def test_runtime_reads_real_spill_slice_once_below_spill_threshold(tmp_pat
     runtime = Runtime(tmp_path, provider=provider)
     runtime.spill_chars = 80
     sid = runtime.store.create_session()["id"]
-    WorkspaceTools(runtime.root / "workspaces" / sid).write_file("notes.txt", content)
+    WorkspaceTools(runtime.workspace).write_file("notes.txt", content)
     try:
         with runtime.claim(sid, "read") as engine:
             assert await engine.run(sid, "read") == "completed"

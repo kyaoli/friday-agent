@@ -110,7 +110,7 @@ def _render(block, width, expanded, palette):
         if block.output:
             lines.extend([Text("Output", style=palette.muted), Text(clean(block.output[:8192]))])
         if block.child:
-            lines.append(Text("Child · /switch " + clean(block.child), style=palette.accent))
+            lines.append(Text("Child · /resume " + clean(block.child), style=palette.accent))
         if block.spill:
             lines.append(Text("Stored output · " + clean(block.spill), style=palette.muted))
         return fragments(Group(*lines), width, palette)

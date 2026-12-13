@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 438" width="1000" height="438" role="img" aria-labelledby="title desc">
+  <title id="title">Friday Agent — one turn</title>
+  <desc id="desc">The turn engine requests a model response with context derived from recorded events. Tool calls pass through policy before dispatch. The log records calls before execution and results afterwards for recovery and offline replay.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto-start-reverse">
+      <path d="M0 0 7 3.5 0 7z" fill="#61708a"/>
+    </marker>
+    <style>
+      text {font-family: "DejaVu Sans", sans-serif; text-anchor:middle; font-size:17px; fill:#475569}
+      .name {font-weight:700; font-size:21px; fill:#192338}
+      .edge {stroke:#61708a; stroke-width:2; fill:none; marker-end:url(#arrow)}
+      .box {fill:#fff; stroke:#c6d1e0; stroke-width:1.5}
+    </style>
+  </defs>
+  <rect width="1000" height="438" rx="16" fill="#f5f7fc"/>
+  <path class="edge" marker-start="url(#arrow)" d="M306 82H358"/>
+  <path class="edge" marker-start="url(#arrow)" d="M642 82H694"/>
+  <path class="edge" d="M170 192V166H412V136"/>
+  <path class="edge" d="M588 136V192"/>
+  <path class="edge" d="M642 246H694"/>
+  <path class="edge" d="M170 332V300"/>
+  <path class="edge" d="M830 300V332"/>
+  <rect class="box" x="34" y="32" width="272" height="100" rx="10"/>
+  <text class="name" x="170" y="76">Terminal</text>
+  <text x="170" y="104">TUI · CLI · scheduler</text>
+  <rect x="362" y="32" width="276" height="100" rx="10" fill="#242a46"/>
+  <text class="name" x="500" y="76" style="fill:#fff">Turn engine</text>
+  <text x="500" y="104" style="fill:#d9deff">Steps · deadlines · retries</text>
+  <rect class="box" x="694" y="32" width="272" height="100" rx="10"/>
+  <text class="name" x="830" y="76">Model API</text>
+  <text x="830" y="104">Stream · tool requests</text>
+  <rect class="box" x="34" y="196" width="272" height="100" rx="10"/>
+  <text class="name" x="170" y="240">Context</text>
+  <text x="170" y="268">Rules · history · memory</text>
+  <rect x="362" y="196" width="276" height="100" rx="10" fill="#f0ebff" stroke="#b8a5ed" stroke-width="1.5"/>
+  <text class="name" x="500" y="240">Tool policy</text>
+  <text x="500" y="268">Mode · grants · approval</text>
+  <rect class="box" x="694" y="196" width="272" height="100" rx="10"/>
+  <text class="name" x="830" y="240">Tool execution</text>
+  <text x="830" y="268">Files · shell · MCP · agents</text>
+  <rect x="34" y="336" width="932" height="72" rx="10" fill="#daf4ec" stroke="#98d2c2" stroke-width="1.5"/>
+  <text class="name" x="170" y="380" style="fill:#14554c">SQLite event log</text>
+  <text x="625" y="379" style="fill:#19574d">Recorded requests and results → recovery · trace · offline replay</text>
+</svg>
