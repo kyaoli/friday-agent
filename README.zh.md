@@ -157,6 +157,8 @@ FRIDAY_DATA_DIR=$(mktemp -d) uv run --locked pytest -q -rs
 
 测试使用脚本模拟模型响应，实际启动本地进程，数据相互隔离。装好依赖后无需模型密钥。挂载隔离测试需要可用的 Bubblewrap；一项 LongMemEval 校验需要本地数据集。`-rs` 会列出跳过原因。
 
+只验证崩溃恢复时，运行 `uv run --locked pytest -v tests/test_crash_recovery.py`。测试在临时目录启动独立进程，用 SIGKILL 中断执行，再从原数据库恢复并离线回放。`insert:` 表示事件已写入但事务尚未提交，`commit:` 表示整批已提交。工具测试用追加写入暴露重复操作：若命令已生效但结果尚未提交，恢复时应标为“结果未知”，由脚本模型先查文件再补做缺失操作。
+
 ### 评测复现
 
 首次准备 LoCoMo 和 LongMemEval-S 公开输入时，联网运行第一条命令。它会下载缺失的文件，并核验 `.friday/eval_cache/` 中的数据版本。第二条命令可**离线**预览样本选择与分批计划，不调用模型，也不产生分数。

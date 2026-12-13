@@ -157,6 +157,8 @@ FRIDAY_DATA_DIR=$(mktemp -d) uv run --locked pytest -q -rs
 
 The tests use scripted models, real local processes and isolated data. After dependency installation they need no model credentials. Mounted-shell tests require working Bubblewrap; one LongMemEval check requires the local dataset. `-rs` explains skips.
 
+For crash recovery alone, run `uv run --locked pytest -v tests/test_crash_recovery.py`. The tests send SIGKILL to an isolated worker, reopen its database and replay the session offline. An `insert:` case stops inside a transaction; a `commit:` case stops after the entire batch commits. Shell commands append to a file so duplicate writes are visible. If a command took effect but its result never committed, Friday must mark it unknown. The scripted model checks the file before requesting only the missing work.
+
 ### Evaluation
 
 To prepare the public LoCoMo and LongMemEval-S inputs, run the first command once with network access. It downloads missing files and verifies the pinned datasets in `.friday/eval_cache/`. The second command previews the selection and batches **offline**, without scoring or model calls.
